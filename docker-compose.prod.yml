@@ -1,0 +1,55 @@
+# Production-style stack: compiled Go binary + Next.js standalone build,
+# no bind mounts or hot reload. Standalone on purpose (not a compose
+# "override" of the dev file) so there's no risk of a dev bind-mount
+# merging over a built image's /app and shadowing the production build.
+#
+#   docker compose -f docker-compose.prod.yml up --build
+#
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-openjam}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openjam}
+      POSTGRES_DB: ${POSTGRES_DB:-openjam}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-openjam}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-openjam}:${POSTGRES_PASSWORD:-openjam}@db:5432/${POSTGRES_DB:-openjam}?sslmode=disable
+      PORT: "8080"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-example@example.com}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
