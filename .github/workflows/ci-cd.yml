@@ -13,6 +13,22 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: openjam
+          POSTGRES_PASSWORD: openjam
+          POSTGRES_DB: openjam_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U openjam"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://openjam:openjam@localhost:5432/openjam_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -21,10 +37,10 @@ jobs:
           cache-dependency-path: backend/go.sum
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test ./... -v
 
   frontend-test:
-    name: Frontend (lint + build)
+    name: Frontend (lint + test + build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,6 +54,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run test
       - run: npm run build
         env:
           NEXT_PUBLIC_API_URL: https://openjam.kingbop.com

@@ -74,6 +74,33 @@ npm install
 NEXT_PUBLIC_API_URL=http://localhost:8080 npm run dev
 ```
 
+### Testing
+
+Backend tests (`backend/internal/.../*_test.go`) are real integration
+tests against Postgres — no mocking the database. They read
+`DATABASE_URL` and skip themselves if it's unset, so plain `go test ./...`
+locally without a database is a no-op rather than a failure:
+
+```bash
+cd backend
+DATABASE_URL=postgres://openjam:openjam@localhost:5432/openjam_test?sslmode=disable go test ./...
+```
+
+Frontend tests use [Vitest](https://vitest.dev) + React Testing Library,
+focused on logic that's worth asserting on directly (instrument
+ranking/filtering, the ticker's lineup formatting, owner-token storage)
+plus one full component test (`InstrumentPicker`) exercising the
+combobox end to end:
+
+```bash
+cd frontend
+npm run test
+```
+
+CI (`.github/workflows/ci-cd.yml`) runs both — the backend job spins up
+a throwaway `postgres:16-alpine` service container — on every push/PR to
+`main`, before the deploy job gets a chance to run.
+
 ## How it works
 
 ### Auth model
