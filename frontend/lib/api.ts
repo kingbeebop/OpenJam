@@ -108,16 +108,20 @@ export function updateRequirements(
   });
 }
 
-export function generateRound(slug: string, ownerToken: string) {
-  return request<Round>(`/api/jams/${slug}/rounds/generate`, {
+// numRounds omitted/undefined lets the server pick a suggested count
+// based on the roster and requirements.
+export function generateSchedule(slug: string, numRounds: number | undefined, ownerToken: string) {
+  return request<Round[]>(`/api/jams/${slug}/rounds/generate-schedule`, {
     method: "POST",
+    body: JSON.stringify({ numRounds: numRounds ?? 0 }),
     ownerToken,
   });
 }
 
-export function createManualRound(slug: string, ownerToken: string) {
-  return request<Round>(`/api/jams/${slug}/rounds`, {
+export function createManualSchedule(slug: string, numRounds: number | undefined, ownerToken: string) {
+  return request<Round[]>(`/api/jams/${slug}/rounds/create-manual-schedule`, {
     method: "POST",
+    body: JSON.stringify({ numRounds: numRounds ?? 0 }),
     ownerToken,
   });
 }
@@ -136,23 +140,28 @@ export function updateSlot(
   });
 }
 
-export function advanceRound(slug: string, roundId: string, ownerToken: string) {
-  return request<Round>(`/api/jams/${slug}/rounds/${roundId}/advance`, {
+// Starts whichever upcoming round is next in line (lowest round
+// number) — there's no per-round "start" anymore, just "start whatever
+// comes next."
+export function startRound(slug: string, ownerToken: string) {
+  return request<Round>(`/api/jams/${slug}/rounds/start`, {
     method: "POST",
     ownerToken,
   });
 }
 
-export function progressRound(slug: string, roundId: string, ownerToken: string) {
-  return request<Round>(`/api/jams/${slug}/rounds/${roundId}/progress`, {
+// Ends whichever round is current.
+export function endRound(slug: string, ownerToken: string) {
+  return request<{ ended: boolean }>(`/api/jams/${slug}/rounds/end`, {
     method: "POST",
     ownerToken,
   });
 }
 
-export function deleteRound(slug: string, roundId: string, ownerToken: string) {
-  return request<void>(`/api/jams/${slug}/rounds/${roundId}`, {
-    method: "DELETE",
+export function updateRoundDuration(slug: string, seconds: number | null, ownerToken: string) {
+  return request<Jam>(`/api/jams/${slug}/round-duration`, {
+    method: "PUT",
+    body: JSON.stringify({ seconds }),
     ownerToken,
   });
 }

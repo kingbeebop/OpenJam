@@ -22,8 +22,8 @@ func (s *Server) loadJam(next http.Handler) http.Handler {
 
 		var jam models.Jam
 		err := s.DB.QueryRow(r.Context(), `
-			SELECT id, name, slug, owner_token, status, auto_assign, created_at FROM jams WHERE slug = $1
-		`, slug).Scan(&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.CreatedAt)
+			SELECT id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at FROM jams WHERE slug = $1
+		`, slug).Scan(&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt)
 		if err == pgx.ErrNoRows {
 			writeError(w, http.StatusNotFound, "jam not found")
 			return

@@ -195,35 +195,65 @@ func TestRoundLifecycle(t *testing.T) {
 		"name": "Drummer", "instruments": []string{"drums"},
 	}, "")
 
-	gen := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate", nil, ownerToken)
+	gen := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{"numRounds": 2}, ownerToken)
 	if gen.Status != http.StatusCreated {
-		t.Fatalf("expected 201 generating a round, got %d: %s", gen.Status, gen.Raw)
+		t.Fatalf("expected 201 generating a schedule, got %d: %s", gen.Status, gen.Raw)
 	}
-	roundID, _ := gen.Body["id"].(string)
-	if gen.Body["status"] != "upcoming" {
-		t.Fatalf("expected a freshly generated round to be upcoming, got %v", gen.Body["status"])
+	var rounds []map[string]any
+	c.decode(gen.Raw, &rounds)
+	if len(rounds) != 2 {
+		t.Fatalf("expected 2 rounds in the schedule, got %d", len(rounds))
+	}
+	for _, rd := range rounds {
+		if rd["status"] != "upcoming" {
+			t.Fatalf("expected every freshly generated round to be upcoming, got %v", rd["status"])
+		}
 	}
 
-	advance := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/"+roundID+"/advance", nil, ownerToken)
-	if advance.Status != http.StatusOK || advance.Body["status"] != "announced" {
-		t.Fatalf("expected advance to announce the round, got %d: %v", advance.Status, advance.Body["status"])
+	// Generating a second schedule on top of an existing one is rejected.
+	again := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{}, ownerToken)
+	if again.Status != http.StatusConflict {
+		t.Fatalf("expected 409 generating a schedule when one already exists, got %d", again.Status)
 	}
 
-	progress := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/"+roundID+"/progress", nil, ownerToken)
-	if progress.Status != http.StatusOK || progress.Body["status"] != "current" {
-		t.Fatalf("expected progress to make the round current, got %d: %v", progress.Status, progress.Body["status"])
+	firstRoundID, _ := rounds[0]["id"].(string)
+
+	start := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if start.Status != http.StatusOK || start.Body["status"] != "current" {
+		t.Fatalf("expected starting to make round 1 current, got %d: %v", start.Status, start.Body["status"])
 	}
-	if progress.Body["startedAt"] == nil {
+	if start.Body["id"] != firstRoundID {
+		t.Fatalf("expected round 1 (lowest round number) to be the one started, got %v", start.Body["id"])
+	}
+	if start.Body["startedAt"] == nil {
 		t.Fatalf("expected startedAt to be set once a round goes current")
 	}
 
-	del := c.do(http.MethodDelete, "/api/jams/"+slug+"/rounds/"+roundID, nil, ownerToken)
-	if del.Status != http.StatusNotFound {
-		t.Fatalf("expected deleting a current round to be rejected (only upcoming are deletable), got %d", del.Status)
+	// Can't start another round while one is already current.
+	startAgain := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if startAgain.Status != http.StatusConflict {
+		t.Fatalf("expected 409 starting a round while one is already current, got %d", startAgain.Status)
+	}
+
+	end := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/end", nil, ownerToken)
+	if end.Status != http.StatusOK {
+		t.Fatalf("expected 200 ending the current round, got %d: %s", end.Status, end.Raw)
+	}
+
+	// Nothing's current anymore — ending again is rejected.
+	endAgain := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/end", nil, ownerToken)
+	if endAgain.Status != http.StatusNotFound {
+		t.Fatalf("expected 404 ending when nothing is current, got %d", endAgain.Status)
+	}
+
+	// Round 2 is next in line now.
+	startSecond := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if startSecond.Status != http.StatusOK || startSecond.Body["id"] == firstRoundID {
+		t.Fatalf("expected round 2 to start next, got %d: %v", startSecond.Status, startSecond.Body["id"])
 	}
 }
 
-func TestManualRoundAndSlotUpdate(t *testing.T) {
+func TestManualScheduleAndSlotUpdate(t *testing.T) {
 	s := newTestServer(t)
 	c := newTestClient(t, s)
 	slug, ownerToken := createTestJam(t, c, "Test Jam Manual")
@@ -236,18 +266,23 @@ func TestManualRoundAndSlotUpdate(t *testing.T) {
 	}, "")
 	musicianID, _ := addResp.Body["id"].(string)
 
-	manual := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds", nil, ownerToken)
+	manual := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/create-manual-schedule", map[string]any{"numRounds": 1}, ownerToken)
 	if manual.Status != http.StatusCreated {
-		t.Fatalf("expected 201 creating a manual round, got %d: %s", manual.Status, manual.Raw)
+		t.Fatalf("expected 201 creating a manual schedule, got %d: %s", manual.Status, manual.Raw)
 	}
-	roundID, _ := manual.Body["id"].(string)
-	slots, _ := manual.Body["slots"].([]any)
+	var rounds []map[string]any
+	c.decode(manual.Raw, &rounds)
+	if len(rounds) != 1 {
+		t.Fatalf("expected 1 round, got %d", len(rounds))
+	}
+	roundID, _ := rounds[0]["id"].(string)
+	slots, _ := rounds[0]["slots"].([]any)
 	if len(slots) != 1 {
 		t.Fatalf("expected 1 slot shaped from requirements, got %d", len(slots))
 	}
 	slot := slots[0].(map[string]any)
 	if slot["musicianId"] != nil {
-		t.Fatalf("expected a manual round to start fully unassigned, got %v", slot["musicianId"])
+		t.Fatalf("expected a manual schedule to start fully unassigned, got %v", slot["musicianId"])
 	}
 	slotID, _ := slot["id"].(string)
 
@@ -263,6 +298,90 @@ func TestManualRoundAndSlotUpdate(t *testing.T) {
 	}
 }
 
+func TestDropoutBackfillsUpcomingRounds(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Backfill")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "guitar", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+
+	leaving := c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{
+		"name": "Leaving", "instruments": []string{"guitar"},
+	}, "")
+	leavingID, _ := leaving.Body["id"].(string)
+	backup := c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{
+		"name": "Backup", "instruments": []string{"guitar"},
+	}, "")
+	backupID, _ := backup.Body["id"].(string)
+
+	manual := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/create-manual-schedule", map[string]any{"numRounds": 1}, ownerToken)
+	var rounds []map[string]any
+	c.decode(manual.Raw, &rounds)
+	roundID, _ := rounds[0]["id"].(string)
+	slots, _ := rounds[0]["slots"].([]any)
+	slotID, _ := slots[0].(map[string]any)["id"].(string)
+
+	// Assign the slot to the musician who's about to drop out.
+	assigned := c.do(http.MethodPut, "/api/jams/"+slug+"/rounds/"+roundID+"/slots/"+slotID, map[string]any{
+		"musicianId": leavingID,
+	}, ownerToken)
+	if assigned.Status != http.StatusOK {
+		t.Fatalf("expected 200 assigning the slot, got %d: %s", assigned.Status, assigned.Raw)
+	}
+
+	drop := c.do(http.MethodDelete, "/api/jams/"+slug+"/musicians/"+leavingID, nil, ownerToken)
+	if drop.Status != http.StatusNoContent {
+		t.Fatalf("expected 204 dropping the musician, got %d: %s", drop.Status, drop.Raw)
+	}
+
+	after := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var afterRounds []map[string]any
+	c.decode(after.Raw, &afterRounds)
+	afterSlots, _ := afterRounds[0]["slots"].([]any)
+	gotMusicianID := afterSlots[0].(map[string]any)["musicianId"]
+	if gotMusicianID != backupID {
+		t.Fatalf("expected the backup guitarist to backfill the vacated slot, got %v", gotMusicianID)
+	}
+}
+
+func TestDropoutLeavesGapWhenNoReplacementAvailable(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Backfill Gap")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "drums", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+	only := c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{
+		"name": "Only Drummer", "instruments": []string{"drums"},
+	}, "")
+	onlyID, _ := only.Body["id"].(string)
+
+	manual := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/create-manual-schedule", map[string]any{"numRounds": 1}, ownerToken)
+	var rounds []map[string]any
+	c.decode(manual.Raw, &rounds)
+	roundID, _ := rounds[0]["id"].(string)
+	slots, _ := rounds[0]["slots"].([]any)
+	slotID, _ := slots[0].(map[string]any)["id"].(string)
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/rounds/"+roundID+"/slots/"+slotID, map[string]any{"musicianId": onlyID}, ownerToken)
+
+	drop := c.do(http.MethodDelete, "/api/jams/"+slug+"/musicians/"+onlyID, nil, ownerToken)
+	if drop.Status != http.StatusNoContent {
+		t.Fatalf("expected 204 dropping the only drummer, got %d", drop.Status)
+	}
+
+	after := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var afterRounds []map[string]any
+	c.decode(after.Raw, &afterRounds)
+	afterSlots, _ := afterRounds[0]["slots"].([]any)
+	if afterSlots[0].(map[string]any)["musicianId"] != nil {
+		t.Fatalf("expected the slot to be left open with no replacement available, got %v", afterSlots[0])
+	}
+}
+
 func TestRequireOwnerTokenOnMutatingRoutes(t *testing.T) {
 	s := newTestServer(t)
 	c := newTestClient(t, s)
@@ -272,9 +391,10 @@ func TestRequireOwnerTokenOnMutatingRoutes(t *testing.T) {
 		method, path string
 	}{
 		{http.MethodPut, "/api/jams/" + slug + "/requirements"},
-		{http.MethodPost, "/api/jams/" + slug + "/rounds/generate"},
-		{http.MethodPost, "/api/jams/" + slug + "/rounds"},
+		{http.MethodPost, "/api/jams/" + slug + "/rounds/generate-schedule"},
+		{http.MethodPost, "/api/jams/" + slug + "/rounds/create-manual-schedule"},
 		{http.MethodPost, "/api/jams/" + slug + "/start"},
+		{http.MethodPut, "/api/jams/" + slug + "/round-duration"},
 	}
 	for _, tc := range cases {
 		resp := c.do(tc.method, tc.path, map[string]any{"requirements": []any{}, "autoAssign": true}, "")

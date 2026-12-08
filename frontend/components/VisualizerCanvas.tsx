@@ -54,10 +54,20 @@ function calmPresetKeys(allKeys: string[]): string[] {
   return calm.length >= allKeys.length / 2 ? calm : allKeys;
 }
 
-export default function VisualizerCanvas() {
+// `active` toggles whether the render loop actually draws — used to
+// "turn off" the visualization between rounds without tearing down the
+// mic/audio graph (which would mean re-prompting for permission every
+// time). While inactive the canvas just holds its last frame; the
+// NEXT UP screen covers it, so nothing shows through either way.
+export default function VisualizerCanvas({ active = true }: { active?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState<"idle" | "running" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  const activeRef = useRef(active);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
 
   useEffect(() => {
     if (status !== "running") return;
@@ -148,13 +158,17 @@ export default function VisualizerCanvas() {
         // time-driven motion slows down to match.
         let lastFrameAt: number | null = null;
         const renderLoop = (now: number) => {
-          if (lastFrameAt === null) {
+          if (!activeRef.current) {
+            // Don't accumulate a huge fake delta for whenever we resume.
+            lastFrameAt = null;
+          } else if (lastFrameAt === null) {
             visualizer.render();
+            lastFrameAt = now;
           } else {
             const realDelta = Math.min((now - lastFrameAt) / 1000, 1 / 15);
             visualizer.render({ elapsedTime: realDelta * MOTION_SPEED_FACTOR });
+            lastFrameAt = now;
           }
-          lastFrameAt = now;
           rafId = requestAnimationFrame(renderLoop);
         };
         rafId = requestAnimationFrame(renderLoop);
