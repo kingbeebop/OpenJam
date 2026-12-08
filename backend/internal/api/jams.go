@@ -6,9 +6,28 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"openjam/internal/models"
 )
+
+// jamColumns/scanJamRow centralize the jam row shape so every INSERT
+// ...RETURNING/UPDATE...RETURNING/SELECT that loads a full Jam stays in
+// sync as columns get added — this is the fourth one; a mismatch here
+// is a silent runtime Scan error, not a compile error.
+const jamColumns = `id, name, slug, owner_token, status, auto_assign,
+	round_duration_seconds, min_members_per_round, max_members_per_round,
+	max_rounds, end_at, created_at`
+
+func scanJamRow(row pgx.Row, jam *models.Jam) error {
+	return row.Scan(
+		&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign,
+		&jam.RoundDurationSeconds, &jam.MinMembersPerRound, &jam.MaxMembersPerRound,
+		&jam.MaxRounds, &jam.EndAt, &jam.CreatedAt,
+	)
+}
 
 type createJamRequest struct {
 	Name string `json:"name"`
@@ -59,13 +78,10 @@ func (s *Server) handleCreateJam(w http.ResponseWriter, r *http.Request) {
 	// Slugs must be unique; if there's a collision, append a short random
 	// suffix and retry a few times before giving up.
 	for attempt := 0; attempt < 5; attempt++ {
-		err = s.DB.QueryRow(r.Context(), `
+		err = scanJamRow(s.DB.QueryRow(r.Context(), `
 			INSERT INTO jams (name, slug, owner_token)
 			VALUES ($1, $2, $3)
-			RETURNING id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at
-		`, req.Name, slug, ownerToken).Scan(
-			&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt,
-		)
+			RETURNING `+jamColumns, req.Name, slug, ownerToken), &jam)
 
 		if err == nil {
 			if err := s.seedDefaultInstruments(r.Context(), jam.ID); err != nil {
@@ -149,14 +165,11 @@ func (s *Server) handleStartJam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.DB.QueryRow(r.Context(), `
+	err := scanJamRow(s.DB.QueryRow(r.Context(), `
 		UPDATE jams
 		SET status = 'active', auto_assign = $1
 		WHERE id = $2
-		RETURNING id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at
-	`, req.AutoAssign, jam.ID).Scan(
-		&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt,
-	)
+		RETURNING `+jamColumns, req.AutoAssign, jam.ID), jam)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start jam")
 		return
@@ -188,15 +201,63 @@ func (s *Server) handleUpdateRoundDuration(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	err := s.DB.QueryRow(r.Context(), `
+	err := scanJamRow(s.DB.QueryRow(r.Context(), `
 		UPDATE jams SET round_duration_seconds = $1
 		WHERE id = $2
-		RETURNING id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at
-	`, req.Seconds, jam.ID).Scan(
-		&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt,
-	)
+		RETURNING `+jamColumns, req.Seconds, jam.ID), jam)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update round duration")
+		return
+	}
+
+	jam.OwnerToken = ""
+	s.Broker.Publish(jam.ID)
+	writeJSON(w, http.StatusOK, jam)
+}
+
+type updateRoundLimitsRequest struct {
+	MinMembers *int       `json:"minMembers"`
+	MaxMembers *int       `json:"maxMembers"`
+	MaxRounds  *int       `json:"maxRounds"`
+	EndAt      *time.Time `json:"endAt"`
+}
+
+// handleUpdateRoundLimits sets the jam's optional headcount band and
+// its optional stop condition (a round count cap, or a wall-clock end
+// time — never both). Like round duration, this is a full replace of
+// all four fields each call, same pattern as requirements.
+func (s *Server) handleUpdateRoundLimits(w http.ResponseWriter, r *http.Request) {
+	jam := jamFromCtx(r)
+
+	var req updateRoundLimitsRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.MinMembers != nil && *req.MinMembers < 0 {
+		writeError(w, http.StatusBadRequest, "minMembers must be >= 0")
+		return
+	}
+	if req.MaxMembers != nil && req.MinMembers != nil && *req.MaxMembers < *req.MinMembers {
+		writeError(w, http.StatusBadRequest, "maxMembers must be >= minMembers")
+		return
+	}
+	if req.MaxRounds != nil && *req.MaxRounds <= 0 {
+		writeError(w, http.StatusBadRequest, "maxRounds must be greater than 0")
+		return
+	}
+	if req.MaxRounds != nil && req.EndAt != nil {
+		writeError(w, http.StatusBadRequest, "choose a max number of rounds or an end time, not both")
+		return
+	}
+
+	err := scanJamRow(s.DB.QueryRow(r.Context(), `
+		UPDATE jams
+		SET min_members_per_round = $1, max_members_per_round = $2, max_rounds = $3, end_at = $4
+		WHERE id = $5
+		RETURNING `+jamColumns, req.MinMembers, req.MaxMembers, req.MaxRounds, req.EndAt, jam.ID), jam)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update round limits")
 		return
 	}
 

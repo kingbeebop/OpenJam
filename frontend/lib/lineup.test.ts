@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { lineupEntries, lineupLine } from "./lineup";
+import { lineupEntries, lineupLine, isLastRound } from "./lineup";
 import { Round } from "./types";
 
 function round(overrides: Partial<Round> = {}): Round {
@@ -29,6 +29,13 @@ describe("lineupEntries", () => {
     });
     expect(lineupEntries(r)).toEqual([{ name: "Sam", instrument: "drums" }]);
   });
+
+  it("proper-cases whatever casing the musician's name was stored with", () => {
+    const r = round({
+      slots: [{ id: "s1", roundId: "r1", instrument: "drums", slotIndex: 0, musicianId: "m1", musicianName: "jOHN smith" }],
+    });
+    expect(lineupEntries(r)).toEqual([{ name: "John Smith", instrument: "drums" }]);
+  });
 });
 
 describe("lineupLine", () => {
@@ -49,5 +56,22 @@ describe("lineupLine", () => {
       ],
     });
     expect(lineupLine(r)).toBe("Sam (drums) · Lee (bass)");
+  });
+});
+
+describe("isLastRound", () => {
+  const some = round();
+
+  it("is false when nothing is current", () => {
+    expect(isLastRound(null, some)).toBe(false);
+    expect(isLastRound(null, null)).toBe(false);
+  });
+
+  it("is false when a next round is queued up", () => {
+    expect(isLastRound(some, round({ id: "r2" }))).toBe(false);
+  });
+
+  it("is true when current with nothing queued after it", () => {
+    expect(isLastRound(some, null)).toBe(true);
   });
 });

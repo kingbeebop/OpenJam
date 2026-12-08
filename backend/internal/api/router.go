@@ -71,6 +71,7 @@ func NewRouter(s *Server, allowedOrigins []string) http.Handler {
 
 				r.Post("/start", s.handleStartJam)
 				r.Put("/round-duration", s.handleUpdateRoundDuration)
+				r.Put("/round-limits", s.handleUpdateRoundLimits)
 
 				r.Put("/musicians/{musicianID}", s.handleUpdateMusician)
 				r.Delete("/musicians/{musicianID}", s.handleDeleteMusician)

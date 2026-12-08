@@ -166,6 +166,21 @@ export function updateRoundDuration(slug: string, seconds: number | null, ownerT
   });
 }
 
+export interface RoundLimits {
+  minMembers: number | null;
+  maxMembers: number | null;
+  maxRounds: number | null;
+  endAt: string | null;
+}
+
+export function updateRoundLimits(slug: string, limits: RoundLimits, ownerToken: string) {
+  return request<Jam>(`/api/jams/${slug}/round-limits`, {
+    method: "PUT",
+    body: JSON.stringify(limits),
+    ownerToken,
+  });
+}
+
 export function listInstruments(slug: string) {
   return request<Instrument[]>(`/api/jams/${slug}/instruments`);
 }

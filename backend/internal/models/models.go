@@ -19,8 +19,17 @@ type Jam struct {
 	// RoundDurationSeconds is optional — nil means no time limit.
 	// The frontend counts down from it once a round's startedAt is set,
 	// and keeps counting into negative numbers if a round runs long.
-	RoundDurationSeconds *int      `json:"roundDurationSeconds"`
-	CreatedAt            time.Time `json:"createdAt"`
+	RoundDurationSeconds *int `json:"roundDurationSeconds"`
+	// MinMembersPerRound/MaxMembersPerRound optionally cap total
+	// headcount for a round regardless of the instrument mix (on top
+	// of, not instead of, each role's own min/max).
+	MinMembersPerRound *int `json:"minMembersPerRound"`
+	MaxMembersPerRound *int `json:"maxMembersPerRound"`
+	// MaxRounds and EndAt are mutually exclusive: at most one is ever
+	// set. Both optional — nil means no cap on how long the jam runs.
+	MaxRounds *int       `json:"maxRounds"`
+	EndAt     *time.Time `json:"endAt"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 type Instrument struct {

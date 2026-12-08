@@ -19,6 +19,7 @@ import RosterForm from "@/components/RosterForm";
 import RosterTable from "@/components/RosterTable";
 import RequirementsEditor from "@/components/RequirementsEditor";
 import RoundDurationEditor from "@/components/RoundDurationEditor";
+import RoundLimitsEditor from "@/components/RoundLimitsEditor";
 import GenerateLineupPanel from "@/components/GenerateLineupPanel";
 import LineupSchedule from "@/components/LineupSchedule";
 import RoundTimer from "@/components/RoundTimer";
@@ -138,6 +139,10 @@ function ManageJamContent() {
   }
 
   function handleRoundDurationSaved(jam: Jam) {
+    setDetail((prev) => (prev ? { ...prev, jam } : prev));
+  }
+
+  function handleRoundLimitsSaved(jam: Jam) {
     setDetail((prev) => (prev ? { ...prev, jam } : prev));
   }
 
@@ -303,6 +308,7 @@ function ManageJamContent() {
           onInstrumentAdded={handleInstrumentAdded}
         />
         <RoundDurationEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundDurationSaved} />
+        <RoundLimitsEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundLimitsSaved} />
 
         {isRegistration ? (
           <StartJamPanel slug={slug} ownerToken={ownerToken} onStarted={handleJamStarted} />

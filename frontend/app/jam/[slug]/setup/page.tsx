@@ -9,6 +9,7 @@ import { useToast } from "@/components/ToastProvider";
 import { Instrument, Jam, JamDetail, RoleRequirement } from "@/lib/types";
 import RequirementsEditor from "@/components/RequirementsEditor";
 import RoundDurationEditor from "@/components/RoundDurationEditor";
+import RoundLimitsEditor from "@/components/RoundLimitsEditor";
 import StartJamPanel from "@/components/StartJamPanel";
 
 // A one-time "finish setting up" step shown right after creating a jam —
@@ -88,6 +89,10 @@ function SetupJamContent() {
     setDetail((prev) => (prev ? { ...prev, jam } : prev));
   }
 
+  function handleRoundLimitsSaved(jam: Jam) {
+    setDetail((prev) => (prev ? { ...prev, jam } : prev));
+  }
+
   function handleInstrumentAdded(instrument: Instrument) {
     setDetail((prev) =>
       prev && !prev.instruments.some((i) => i.name === instrument.name)
@@ -125,6 +130,7 @@ function SetupJamContent() {
           onInstrumentAdded={handleInstrumentAdded}
         />
         <RoundDurationEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundDurationSaved} />
+        <RoundLimitsEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundLimitsSaved} />
         <StartJamPanel slug={slug} ownerToken={ownerToken} onStarted={handleJamStarted} />
       </div>
 
