@@ -3,15 +3,18 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { getJam, ApiError } from "@/lib/api";
+import { getJam, listRounds, subscribeToJamEvents, ApiError } from "@/lib/api";
 import { getOwnerToken } from "@/lib/ownerToken";
-import { Instrument, JamDetail, Musician } from "@/lib/types";
+import { Instrument, JamDetail, Musician, Round } from "@/lib/types";
+import { lineupLine } from "@/lib/lineup";
+import { properCase } from "@/lib/textCase";
 import RosterForm from "@/components/RosterForm";
 import QrModal from "@/components/QrModal";
 
 export default function PublicJamPage() {
   const { slug } = useParams<{ slug: string }>();
   const [detail, setDetail] = useState<JamDetail | null>(null);
+  const [rounds, setRounds] = useState<Round[]>([]);
   const [error, setError] = useState<string | null>(null);
   // Derived synchronously from localStorage at mount — no need for an
   // effect just to flip this on.
@@ -22,16 +25,21 @@ export default function PublicJamPage() {
 
     async function load() {
       try {
-        const data = await getJam(slug);
-        if (!cancelled) setDetail(data);
+        const [data, roundList] = await Promise.all([getJam(slug), listRounds(slug)]);
+        if (!cancelled) {
+          setDetail(data);
+          setRounds(roundList);
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load jam");
       }
     }
 
     load();
+    const unsubscribe = subscribeToJamEvents(slug, load);
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [slug]);
 
@@ -80,12 +88,7 @@ export default function PublicJamPage() {
       {detail.currentRound && (
         <div className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">Now playing</p>
-          <p className="mt-1 text-lg">
-            {detail.currentRound.slots
-              .filter((s) => s.musicianName)
-              .map((s) => `${s.musicianName} (${s.instrument})`)
-              .join(" · ") || "Lineup not set yet"}
-          </p>
+          <p className="mt-1 text-lg capitalize">{lineupLine(detail.currentRound)}</p>
         </div>
       )}
 
@@ -131,12 +134,35 @@ export default function PublicJamPage() {
           )}
           {detail.musicians.map((m) => (
             <li key={m.id} className="flex items-center justify-between px-4 py-3">
-              <span className="font-medium">{m.name}</span>
+              <span className="font-medium">{properCase(m.name)}</span>
               <span className="text-sm text-zinc-400 capitalize">{m.instruments.join(", ")}</span>
             </li>
           ))}
         </ul>
       </div>
+
+      {/* A fixed round count means the whole night's plan is known up
+          front — worth showing everyone, not just the owner on Manage. */}
+      {detail.jam.maxRounds !== null && rounds.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-lg font-semibold">
+            Tonight&apos;s lineup <span className="text-zinc-500">({rounds.length} rounds)</span>
+          </h2>
+          <ul className="mt-3 divide-y divide-zinc-800 rounded-xl border border-zinc-800">
+            {rounds.map((round) => (
+              <li
+                key={round.id}
+                className={`flex items-center justify-between gap-4 px-4 py-3 ${
+                  round.status === "played" ? "opacity-50" : ""
+                }`}
+              >
+                <span className="shrink-0 text-sm font-semibold text-zinc-400">Round {round.roundNumber}</span>
+                <span className="text-right text-sm capitalize text-zinc-300">{lineupLine(round)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
