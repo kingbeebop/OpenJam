@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Round } from "@/lib/types";
 
-function lineupText(round: Round | null): string {
+export function lineupText(round: Round | null): string {
   if (!round) return "No one queued up yet";
   const names = round.slots
     .filter((s) => s.musicianName)
