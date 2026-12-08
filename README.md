@@ -133,10 +133,13 @@ Three pages, the first two meant for the owner, the third for (up to) a
 separate device/screen:
 
 - **`/jam/[slug]/setup`** — a one-time step shown right after creating a
-  jam: round requirements, an optional round time limit, and "start the
-  jam," so there's something structured to do immediately instead of
-  landing on the full dashboard. Purely a shortcut — everything here is
-  also on Manage for later edits, and you can skip straight there instead.
+  jam: round requirements, an optional round time limit/headcount
+  band/stop condition, and "Create the jam." That button does three
+  things at once — locks in the roster so far, flips the jam to active,
+  and (new) builds its first lineup automatically, so there's no
+  separate "now build the lineup" click for the common case. Purely a
+  shortcut either way — everything here is also on Manage for later
+  edits, and you can skip straight there instead.
 - **`/jam/[slug]/manage`** — everything the owner does on an ongoing
   basis: the same round requirements/instrument catalog/add-people/join-QR
   setup, *and* live operation once the jam is active — building the full
@@ -150,17 +153,39 @@ separate device/screen:
   reactive: it never navigates anywhere on its own, it just reflects
   whatever happens on the manage page, live, over SSE.
 
-### The lineup schedule: built once, up front
+### The lineup schedule: finite jams vs. open-ended jams
 
-Instead of generating one round at a time, starting a jam's lineup
-(`POST /api/jams/:slug/rounds/generate-schedule`, or
-`.../rounds/create-manual-schedule` for manual) builds the *entire*
-schedule in one shot — however many rounds it takes to cycle fairly
-through the roster (see "Fairness" below), or however many the owner
-asks for. The whole thing shows up on Manage as an editable list; any
-upcoming (or current) round's slots can be reassigned right there,
-including whichever one is "next," so there's no separate "announce"
-step to fix a no-show before they're due up.
+A jam is **finite** if it has a `maxRounds` cap set (on Setup/Manage's
+"Round limits" panel) — its *entire* schedule is generated up front,
+exactly `maxRounds` rounds, the moment the jam is created
+(`bootstrapScheduleIfPossible` in `jams.go`). The whole thing shows up
+as an editable list on Manage, and — since the owner can see the whole
+night's plan — on the public jam page too, as a read-only "Tonight's
+lineup." Any upcoming (or current) round's slots can be reassigned
+right there, including whichever one is "next," so there's no separate
+"announce" step to fix a no-show before they're due up.
+
+A jam with no `maxRounds` (and no `endAt`, see below) is **open-ended**:
+there's no fixed schedule to show in full, because there isn't one yet.
+It bootstraps with just a 2-round head start (`infiniteModeHeadStart`)
+instead, and grows one round at a time from there — see "Always one
+round ahead" below. This is also what fixed a real bug: a small roster
+that only takes a couple of rounds to cycle through fairly used to get
+exactly that many rounds generated and then have nothing queued up next
+("aborts early"). Reusing the same musicians round after round is
+completely fine and expected for an open-ended jam, not something to
+avoid.
+
+### Always one round ahead
+
+For an open-ended jam, **Start Round** doesn't just start the next
+round in line — if that leaves nothing queued up after it, it also
+generates one more round on the spot (`extendScheduleByOne` in
+`rounds.go`), using the exact same fairness logic and historical
+play-counts as the initial schedule. The effect: by the time a round
+is actually current, the room already knows who's up after them — it's
+never generated reactively only once that round ends. A finite jam
+never does this; its schedule was already complete from the start.
 
 ### Round lifecycle: upcoming → current → played
 
@@ -193,13 +218,12 @@ tally. The net effect: a role with more willing players than slots
 cycles through everyone before it repeats anyone; a role with exactly
 enough players to fill it (the one drummer who's required every round)
 simply repeats every time, because there's no fairer option.
-`SuggestRoundCount` works out one fair cycle through the roster; the
-default schedule length is **three times** that (`defaultLoopMultiplier`
-in `rounds.go`) so a small roster doesn't just run out after everyone's
-had one turn — reusing people round after round is completely fine and
-expected, not a bug. An explicit `maxRounds` (see below) takes over as
-the actual length instead, since there's no point generating more than
-the jam will ever be allowed to play.
+`SuggestRoundCount` (still used for the *suggested* count shown on
+Manage's "Build the lineup" fallback panel) works out one fair cycle
+through the roster. The jam's actual schedule length is simpler than
+that now, though: `maxRounds` exactly, if set (a finite jam — see
+above), or just a 2-round head start otherwise (an open-ended jam,
+which then grows one round at a time via "Always one round ahead").
 
 Two more optional, jam-wide knobs sit on top of each requirement's own
 min/max, set from Setup/Manage's "Round limits" panel
@@ -213,14 +237,17 @@ min/max, set from Setup/Manage's "Round limits" panel
   both be satisfied (e.g. a max lower than the sum of every
   requirement's own minimum).
 - **Max rounds, or an end time** — mutually exclusive (the API rejects
-  setting both). Neither one touches the generated schedule's length
-  directly; both are enforced where it actually matters, at
-  **Start Round**: starting is rejected (409) once the next round's
-  number would exceed `maxRounds`, or once starting now (plus the round
-  duration, if one's set) would run past `endAt`. `endAt` is stored as
-  an absolute instant — the frontend's datetime picker captures it in
-  whatever timezone the operator's own device is in, "local system
-  time" in the literal sense of the room's actual clock.
+  setting both). `maxRounds` is what actually makes a jam "finite" (see
+  above) — it's generated as the schedule's exact length. `endAt` alone
+  doesn't predict a round count, so a jam with only an end time still
+  generates/grows like an open-ended one; either way, the real stop is
+  enforced where it matters, at **Start Round**: starting is rejected
+  (409) once the next round's number would exceed `maxRounds`, or once
+  starting now (plus the round duration, if one's set) would run past
+  `endAt`. `endAt` is stored as an absolute instant — the frontend's
+  datetime picker captures it in whatever timezone the operator's own
+  device is in, "local system time" in the literal sense of the room's
+  actual clock.
 
 ### Dropping out mid-schedule
 

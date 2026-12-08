@@ -565,3 +565,158 @@ func TestStartJam(t *testing.T) {
 		t.Fatalf("expected autoAssign to be false as requested, got %v", resp.Body["autoAssign"])
 	}
 }
+
+func TestStartJamBootstrapsScheduleWhenAutoAssign(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Bootstrap Auto")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "drums", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Drummer", "instruments": []string{"drums"}}, "")
+
+	start := c.do(http.MethodPost, "/api/jams/"+slug+"/start", map[string]any{"autoAssign": true}, ownerToken)
+	if start.Status != http.StatusOK {
+		t.Fatalf("expected 200 starting the jam, got %d: %s", start.Status, start.Raw)
+	}
+
+	// No maxRounds set — open-ended jam, should bootstrap with the
+	// 2-round head start (infiniteModeHeadStart), not zero rounds
+	// waiting on a manual "build the lineup" click.
+	listResp := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var rounds []map[string]any
+	c.decode(listResp.Raw, &rounds)
+	if len(rounds) != 2 {
+		t.Fatalf("expected starting the jam to bootstrap a 2-round head start, got %d rounds", len(rounds))
+	}
+	for _, rd := range rounds {
+		slots, _ := rd["slots"].([]any)
+		if slots[0].(map[string]any)["musicianId"] == nil {
+			t.Fatalf("expected auto-assign to actually fill the bootstrapped rounds, got an empty slot: %v", rd)
+		}
+	}
+}
+
+func TestStartJamBootstrapsEmptyScheduleWhenManual(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Bootstrap Manual")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "drums", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Drummer", "instruments": []string{"drums"}}, "")
+
+	c.do(http.MethodPost, "/api/jams/"+slug+"/start", map[string]any{"autoAssign": false}, ownerToken)
+
+	listResp := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var rounds []map[string]any
+	c.decode(listResp.Raw, &rounds)
+	if len(rounds) != 2 {
+		t.Fatalf("expected a 2-round head start for manual mode too, got %d rounds", len(rounds))
+	}
+	slots, _ := rounds[0]["slots"].([]any)
+	if slots[0].(map[string]any)["musicianId"] != nil {
+		t.Fatalf("expected manual mode's bootstrapped rounds to start unassigned, got %v", slots[0])
+	}
+}
+
+func TestStartJamSkipsBootstrapWithoutRequirements(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Bootstrap No Reqs")
+
+	start := c.do(http.MethodPost, "/api/jams/"+slug+"/start", map[string]any{"autoAssign": true}, ownerToken)
+	if start.Status != http.StatusOK {
+		t.Fatalf("expected 200 starting the jam even with no requirements set, got %d", start.Status)
+	}
+
+	listResp := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var rounds []map[string]any
+	c.decode(listResp.Raw, &rounds)
+	if len(rounds) != 0 {
+		t.Fatalf("expected no bootstrap without any requirements set, got %d rounds", len(rounds))
+	}
+
+	// Manage's "Build the lineup" fallback remains available.
+	gen := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{}, ownerToken)
+	if gen.Status != http.StatusBadRequest {
+		t.Fatalf("expected the manual fallback to still require requirements, got %d", gen.Status)
+	}
+}
+
+func TestOpenEndedJamKeepsOneRoundAheadWhileStarting(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Open Ended Ahead")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "drums", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Drummer", "instruments": []string{"drums"}}, "")
+	c.do(http.MethodPost, "/api/jams/"+slug+"/start", map[string]any{"autoAssign": true}, ownerToken)
+	// Bootstrapped with exactly 2 rounds (no maxRounds set — open-ended).
+
+	start1 := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if start1.Status != http.StatusOK {
+		t.Fatalf("expected 200 starting round 1, got %d: %s", start1.Status, start1.Raw)
+	}
+	c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/end", nil, ownerToken)
+
+	// Starting round 2 leaves nothing queued after it (the 2-round head
+	// start is exhausted) — this is exactly the "keep one ahead" case:
+	// round 3 should get generated as a side effect of starting round 2.
+	start2 := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if start2.Status != http.StatusOK {
+		t.Fatalf("expected 200 starting round 2, got %d: %s", start2.Status, start2.Raw)
+	}
+
+	listResp := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var rounds []map[string]any
+	c.decode(listResp.Raw, &rounds)
+	if len(rounds) != 3 {
+		t.Fatalf("expected round 3 to have been auto-generated once round 2 started with nothing queued after it, got %d rounds", len(rounds))
+	}
+	var round3 map[string]any
+	for _, rd := range rounds {
+		if rd["roundNumber"] == float64(3) {
+			round3 = rd
+		}
+	}
+	if round3 == nil {
+		t.Fatalf("expected a round 3 among %v", rounds)
+	}
+	if round3["status"] != "upcoming" {
+		t.Fatalf("expected the auto-generated round 3 to be upcoming, got %v", round3["status"])
+	}
+}
+
+func TestFixedRoundCountJamDoesNotExtend(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Fixed No Extend")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "drums", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Drummer", "instruments": []string{"drums"}}, "")
+	c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{"maxRounds": 1}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/start", map[string]any{"autoAssign": true}, ownerToken)
+
+	listResp := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var rounds []map[string]any
+	c.decode(listResp.Raw, &rounds)
+	if len(rounds) != 1 {
+		t.Fatalf("expected exactly 1 bootstrapped round for a maxRounds=1 jam, got %d", len(rounds))
+	}
+
+	c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+
+	listResp2 := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var roundsAfter []map[string]any
+	c.decode(listResp2.Raw, &roundsAfter)
+	if len(roundsAfter) != 1 {
+		t.Fatalf("expected a fixed-round-count jam to never auto-extend, got %d rounds after starting", len(roundsAfter))
+	}
+}

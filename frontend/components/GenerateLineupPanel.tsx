@@ -4,11 +4,11 @@ import { useState } from "react";
 import { generateSchedule, createManualSchedule, ApiError } from "@/lib/api";
 import { Jam, Round } from "@/lib/types";
 
-// Shown once, right when a jam goes active and has no rounds yet: build
-// the entire schedule up front (auto-generated or empty for manual
-// assignment, whichever was chosen at Start) instead of one round at a
-// time. The number of rounds is optional — leave it blank and the
-// server works out a sensible default from the roster and requirements.
+// Creating the jam normally builds its first lineup automatically, so
+// this only ever shows up as a fallback — a jam that somehow went
+// active with no rounds yet (e.g. requirements weren't set before
+// Create was clicked). The number of rounds is optional — leave it
+// blank and the server works out a sensible default.
 export default function GenerateLineupPanel({
   slug,
   ownerToken,
@@ -42,11 +42,11 @@ export default function GenerateLineupPanel({
 
   return (
     <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6">
-      <h2 className="text-lg font-semibold text-amber-300">Build the lineup</h2>
+      <h2 className="text-lg font-semibold text-amber-300">No lineup yet</h2>
       <p className="mt-1 text-sm text-zinc-300">
         {jam.autoAssign
-          ? "Generate a fair rotation across every round up front — you can still edit any round after, from the schedule below."
-          : "Create the full set of rounds, empty, so you can assign every slot by hand before the jam starts."}
+          ? "This usually happens automatically when the jam is created — set at least one round requirement, then build it here."
+          : "This usually happens automatically when the jam is created. Build the (empty) round structure here, then assign musicians below."}
       </p>
 
       <label className="mt-4 block text-sm text-zinc-300">

@@ -274,6 +274,109 @@ func (s *Server) insertSchedule(ctx context.Context, jamID string, schedule [][]
 	return s.fetchRounds(ctx, jamID, nil)
 }
 
+// insertSingleRound appends one round (and its slots) to an existing
+// schedule, returning its id.
+func (s *Server) insertSingleRound(ctx context.Context, jamID string, roundNumber int, plan []generator.SlotPlan) (string, error) {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+
+	var roundID string
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO rounds (jam_id, round_number, status)
+		VALUES ($1, $2, 'upcoming')
+		RETURNING id
+	`, jamID, roundNumber).Scan(&roundID); err != nil {
+		return "", err
+	}
+	for _, slot := range plan {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO round_slots (round_id, instrument, slot_index, musician_id)
+			VALUES ($1, $2, $3, $4)
+		`, roundID, slot.Instrument, slot.SlotIndex, slot.MusicianID); err != nil {
+			return "", err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return roundID, nil
+}
+
+// extendScheduleByOne generates and inserts exactly one more round for
+// an open-ended jam, carrying forward historical play counts the same
+// way GenerateSchedule does (loadMusicianOptions already aggregates
+// play counts across every existing round regardless of status, so
+// this round picks up the rotation right where the schedule left off).
+// Returns (nil, nil) — not an error — if there's nothing to generate
+// from yet (e.g. no requirements), so callers can treat "couldn't
+// extend" as a non-fatal, self-healing-next-time situation.
+func (s *Server) extendScheduleByOne(ctx context.Context, jam *models.Jam, roundNumber int) (*models.Round, error) {
+	requirements, err := s.loadRequirementsForGenerator(ctx, jam.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(requirements) == 0 {
+		return nil, nil
+	}
+
+	var plan []generator.SlotPlan
+	if jam.AutoAssign {
+		musicians, err := s.loadMusicianOptions(ctx, jam.ID)
+		if err != nil {
+			return nil, err
+		}
+		rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+		plan = generator.Generate(requirements, musicians, headcountOptions(jam), rng)
+	} else {
+		plan = generator.Empty(requirements)
+	}
+
+	roundID, err := s.insertSingleRound(ctx, jam.ID, roundNumber, plan)
+	if err != nil {
+		return nil, err
+	}
+	return s.loadRound(ctx, roundID)
+}
+
+// bootstrapScheduleIfPossible best-effort creates a jam's initial
+// schedule the moment it goes active, so the common case (auto-assign,
+// requirements already set on Setup) doesn't need a separate manual
+// "build the lineup" click. Does nothing — silently — if there's
+// nothing to generate from yet or a schedule somehow already exists;
+// Manage's "Build the lineup" panel (shown whenever there are still no
+// rounds) stays as the fallback for exactly those cases.
+func (s *Server) bootstrapScheduleIfPossible(ctx context.Context, jam *models.Jam) {
+	existing, err := s.fetchRounds(ctx, jam.ID, nil)
+	if err != nil || len(existing) > 0 {
+		return
+	}
+	requirements, err := s.loadRequirementsForGenerator(ctx, jam.ID)
+	if err != nil || len(requirements) == 0 {
+		return
+	}
+	musicians, err := s.loadMusicianOptions(ctx, jam.ID)
+	if err != nil {
+		return
+	}
+
+	numRounds := resolveNumRounds(0, jam, requirements, musicians)
+	schedule := make([][]generator.SlotPlan, numRounds)
+	if jam.AutoAssign {
+		rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+		schedule = generator.GenerateSchedule(requirements, musicians, numRounds, headcountOptions(jam), rng)
+	} else {
+		for i := range schedule {
+			schedule[i] = generator.Empty(requirements)
+		}
+	}
+
+	s.insertSchedule(ctx, jam.ID, schedule) //nolint:errcheck // best-effort; Manage's fallback panel covers failure
+}
+
 type generateScheduleRequest struct {
 	NumRounds int `json:"numRounds"`
 }
@@ -314,21 +417,28 @@ func (s *Server) resolveScheduleInputs(w http.ResponseWriter, r *http.Request, j
 	return requirements, musicians, true
 }
 
-// defaultLoopMultiplier inflates the "one fair cycle" suggestion from
-// generator.SuggestRoundCount when the owner hasn't given an explicit
-// round count or a MaxRounds cap. Without this, a small roster (say, 4
-// people who all play the same required instrument) would get exactly
-// one round generated, and the schedule would simply run out after
-// that — "nothing queued up next" — even though reusing the same
-// musicians round after round is completely fine. Multiplying gives
-// several laps of headroom instead of a schedule that dead-ends after one.
-const defaultLoopMultiplier = 3
+// hasFixedRoundCount is true for a "finite" jam — one with an explicit
+// MaxRounds cap, whose entire schedule is known and generated up front.
+// Without that cap (an "infinite jam," or one bounded only by a wall-
+// clock EndAt with no known round count), the schedule instead grows
+// one round at a time via extendScheduleByOne as each round starts —
+// see handleStartRound.
+func hasFixedRoundCount(jam *models.Jam) bool {
+	return jam.MaxRounds != nil
+}
 
-// resolveNumRounds figures out how many rounds to generate: an explicit
-// request wins (clamped to the jam's MaxRounds cap, if any); otherwise
-// MaxRounds itself if set (no point generating more than the jam will
-// ever be allowed to play); otherwise a generous multiple of one fair
-// cycle through the roster.
+// infiniteModeHeadStart is how many rounds an open-ended jam generates
+// up front: enough that round 2 is already staged the moment round 1
+// starts, without pretending to know how long the jam will actually
+// run. Reusing the same musicians round after round from then on is
+// completely fine — see generator.GenerateSchedule's doc comment.
+const infiniteModeHeadStart = 2
+
+// resolveNumRounds figures out how many rounds to generate up front: an
+// explicit request wins (clamped to the jam's MaxRounds cap, if any);
+// otherwise MaxRounds itself if the jam is finite (no point generating
+// more than it'll ever be allowed to play); otherwise just enough of a
+// head start for an open-ended jam that grows on demand.
 func resolveNumRounds(requested int, jam *models.Jam, requirements []generator.Requirement, musicians []generator.MusicianOption) int {
 	if requested > 0 {
 		if jam.MaxRounds != nil && requested > *jam.MaxRounds {
@@ -339,7 +449,7 @@ func resolveNumRounds(requested int, jam *models.Jam, requirements []generator.R
 	if jam.MaxRounds != nil {
 		return *jam.MaxRounds
 	}
-	return generator.SuggestRoundCount(requirements, musicians) * defaultLoopMultiplier
+	return infiniteModeHeadStart
 }
 
 func headcountOptions(jam *models.Jam) generator.Options {
@@ -510,6 +620,17 @@ func (s *Server) handleStartRound(w http.ResponseWriter, r *http.Request) {
 	`, next.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start round")
 		return
+	}
+
+	// Open-ended jams always keep one round staged ahead: by the time
+	// this one's current, "next" should already be known rather than
+	// waiting for End Round to generate it. A fixed-count jam's whole
+	// schedule was already generated up front, so there's nothing to
+	// extend there.
+	if afterNext == nil && !hasFixedRoundCount(jam) {
+		if extended, err := s.extendScheduleByOne(ctx, jam, next.RoundNumber+1); err == nil {
+			afterNext = extended
+		}
 	}
 
 	round, err := s.loadRound(ctx, next.ID)
