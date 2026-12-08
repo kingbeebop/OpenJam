@@ -26,6 +26,9 @@ import RoundTimer from "@/components/RoundTimer";
 import StartJamPanel from "@/components/StartJamPanel";
 import QrModal from "@/components/QrModal";
 import OptionsMenu from "@/components/OptionsMenu";
+import StatusBadge from "@/components/StatusBadge";
+import PageLoading from "@/components/PageLoading";
+import Tabs from "@/components/Tabs";
 
 function QrIcon() {
   return (
@@ -39,7 +42,7 @@ function QrIcon() {
 // router rules, even in a fully client-rendered page like this one.
 export default function ManageJamPage() {
   return (
-    <Suspense fallback={<div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>}>
+    <Suspense fallback={<PageLoading />}>
       <ManageJamContent />
     </Suspense>
   );
@@ -65,6 +68,7 @@ function ManageJamContent() {
   const [detail, setDetail] = useState<JamDetail | null>(null);
   const [rounds, setRounds] = useState<Round[]>([]);
   const [busy, setBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState("lineup");
 
   // Claim-link flow: a fresh jam (or a scanned hand-off QR) links here
   // with ?token=... once. Persist it to localStorage and drop it from
@@ -197,7 +201,7 @@ function ManageJamContent() {
   }
 
   if (!mounted) {
-    return <div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>;
+    return <PageLoading />;
   }
 
   if (!ownerToken) {
@@ -226,7 +230,7 @@ function ManageJamContent() {
   }
 
   if (!detail) {
-    return <div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>;
+    return <PageLoading />;
   }
 
   const isRegistration = detail.jam.status === "registration";
@@ -234,14 +238,80 @@ function ManageJamContent() {
   const joinUrl = `${origin}/jam/${slug}/join`;
   const manageUrl = `${origin}/jam/${slug}/manage?token=${ownerToken}`;
 
+  const joinCard = (
+    <div className="flex items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+      <div>
+        <p className="font-semibold">Let people join from their phone</p>
+        <p className="mt-1 text-sm text-zinc-400">
+          Project this page or share{" "}
+          <Link href={`/jam/${slug}`} className="text-amber-400 hover:underline">
+            the signup page
+          </Link>{" "}
+          — scanning the code drops them straight into a one-person signup form.
+        </p>
+      </div>
+      <QrModal
+        url={joinUrl}
+        title="Scan to sign up"
+        description="Point your phone's camera at this, or just fill in the form below."
+        triggerLabel="📱 Show QR"
+        triggerClassName="shrink-0 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400"
+      >
+        <RosterForm
+          slug={slug}
+          instruments={detail.instruments}
+          musicians={detail.musicians}
+          onAdded={handleMusicianAdded}
+          onInstrumentAdded={handleInstrumentAdded}
+        />
+      </QrModal>
+    </div>
+  );
+
+  const rosterSection = (
+    <div className="grid gap-6">
+      {joinCard}
+      <RosterTable
+        slug={slug}
+        ownerToken={ownerToken}
+        musicians={detail.musicians}
+        instruments={detail.instruments}
+        onChange={handleMusiciansChanged}
+        onInstrumentAdded={handleInstrumentAdded}
+      />
+      <RosterForm
+        slug={slug}
+        instruments={detail.instruments}
+        musicians={detail.musicians}
+        onAdded={handleMusicianAdded}
+        onInstrumentAdded={handleInstrumentAdded}
+      />
+    </div>
+  );
+
+  const settingsSection = (
+    <div className="grid gap-6">
+      <RequirementsEditor
+        slug={slug}
+        ownerToken={ownerToken}
+        requirements={detail.requirements}
+        instruments={detail.instruments}
+        onSaved={handleRequirementsSaved}
+        onInstrumentAdded={handleInstrumentAdded}
+      />
+      <RoundDurationEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundDurationSaved} />
+      <RoundLimitsEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundLimitsSaved} />
+    </div>
+  );
+
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-12">
       <div className="mb-8 flex items-start justify-between">
         <div>
           <h1 className="text-3xl font-bold">{detail.jam.name}</h1>
-          <p className="mt-1 text-zinc-400">
-            Manage — {isRegistration ? "registration open" : "jam in progress"}
-          </p>
+          <div className="mt-2">
+            <StatusBadge status={detail.jam.status} />
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <QrModal
@@ -255,118 +325,93 @@ function ManageJamContent() {
         </div>
       </div>
 
-      <div className="grid gap-6">
-        <div className="flex items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+      {isRegistration ? (
+        <div className="grid gap-6">
+          {rosterSection}
+
           <div>
-            <p className="font-semibold">Let people join from their phone</p>
-            <p className="mt-1 text-sm text-zinc-400">
-              Project this page or share{" "}
-              <Link href={`/jam/${slug}`} className="text-amber-400 hover:underline">
-                the signup page
-              </Link>{" "}
-              — scanning the code drops them straight into a one-person signup form.
-            </p>
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-500">Round settings</h2>
+            {settingsSection}
           </div>
-          <QrModal
-            url={joinUrl}
-            title="Scan to sign up"
-            description="Point your phone's camera at this, or just fill in the form below."
-            triggerLabel="📱 Show QR"
-            triggerClassName="shrink-0 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400"
-          >
-            <RosterForm
-              slug={slug}
-              instruments={detail.instruments}
-              musicians={detail.musicians}
-              onAdded={handleMusicianAdded}
-              onInstrumentAdded={handleInstrumentAdded}
-            />
-          </QrModal>
-        </div>
 
-        <RosterTable
-          slug={slug}
-          ownerToken={ownerToken}
-          musicians={detail.musicians}
-          instruments={detail.instruments}
-          onChange={handleMusiciansChanged}
-          onInstrumentAdded={handleInstrumentAdded}
-        />
-        <RosterForm
-          slug={slug}
-          instruments={detail.instruments}
-          musicians={detail.musicians}
-          onAdded={handleMusicianAdded}
-          onInstrumentAdded={handleInstrumentAdded}
-        />
-        <RequirementsEditor
-          slug={slug}
-          ownerToken={ownerToken}
-          requirements={detail.requirements}
-          instruments={detail.instruments}
-          onSaved={handleRequirementsSaved}
-          onInstrumentAdded={handleInstrumentAdded}
-        />
-        <RoundDurationEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundDurationSaved} />
-        <RoundLimitsEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundLimitsSaved} />
-
-        {isRegistration ? (
           <StartJamPanel slug={slug} ownerToken={ownerToken} onStarted={handleJamStarted} />
-        ) : !scheduleExists ? (
-          <GenerateLineupPanel slug={slug} ownerToken={ownerToken} jam={detail.jam} onCreated={handleScheduleCreated} />
-        ) : (
-          <>
-            {/* The "what's happening right now" panel — timer at the top
-                when one's configured, then whichever of Start/End Round
-                actually applies. */}
-            <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6">
-              {current ? (
-                <>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">
-                    Now playing — round {current.roundNumber}
-                  </p>
-                  {detail.jam.roundDurationSeconds && current.startedAt && (
-                    <RoundTimer startedAt={current.startedAt} durationSeconds={detail.jam.roundDurationSeconds} />
-                  )}
-                  <p className="mt-1 text-xl font-semibold">{lineupLine(current)}</p>
-                  <button
-                    onClick={handleEndRoundClick}
-                    disabled={busy}
-                    className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-                  >
-                    {busy ? "Ending..." : "⏹ End Round"}
-                  </button>
-                </>
-              ) : nextRound ? (
-                <>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">
-                    Up next — round {nextRound.roundNumber}
-                  </p>
-                  <p className="mt-1 text-xl font-semibold">{lineupLine(nextRound)}</p>
-                  <button
-                    onClick={handleStartRoundClick}
-                    disabled={busy}
-                    className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-                  >
-                    {busy ? "Starting..." : "▶ Start Round"}
-                  </button>
-                </>
-              ) : (
-                <p className="text-xl font-semibold">🎉 Every round has been played — the jam is done!</p>
-              )}
-            </div>
+        </div>
+      ) : (
+        <div className="grid gap-6">
+          {/* The "what's happening right now" hero — always visible
+              regardless of which tab's selected below, since it's the
+              one thing an operator mid-jam needs at a glance. */}
+          <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/15 to-amber-500/5 p-6 shadow-lg shadow-amber-500/5">
+            {current ? (
+              <>
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">
+                  Now playing — round {current.roundNumber}
+                </p>
+                {detail.jam.roundDurationSeconds && current.startedAt && (
+                  <RoundTimer startedAt={current.startedAt} durationSeconds={detail.jam.roundDurationSeconds} />
+                )}
+                <p className="mt-1 text-xl font-semibold capitalize">{lineupLine(current)}</p>
+                <button
+                  onClick={handleEndRoundClick}
+                  disabled={busy}
+                  className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {busy ? "Ending..." : "⏹ End Round"}
+                </button>
+              </>
+            ) : nextRound ? (
+              <>
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">
+                  Up next — round {nextRound.roundNumber}
+                </p>
+                <p className="mt-1 text-xl font-semibold capitalize">{lineupLine(nextRound)}</p>
+                <button
+                  onClick={handleStartRoundClick}
+                  disabled={busy}
+                  className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {busy ? "Starting..." : "▶ Start Round"}
+                </button>
+              </>
+            ) : scheduleExists ? (
+              <p className="text-xl font-semibold">🎉 Every round has been played — the jam is done!</p>
+            ) : (
+              <p className="text-sm text-zinc-300">Set up the lineup below to get started.</p>
+            )}
+          </div>
 
-            <LineupSchedule
-              slug={slug}
-              ownerToken={ownerToken}
-              rounds={rounds}
-              musicians={detail.musicians}
-              nextRoundId={nextRound?.id ?? null}
-              onUpdated={upsertRound}
-            />
-          </>
-        )}
-      </div>
+          <Tabs
+            tabs={[
+              { id: "lineup", label: "Lineup" },
+              { id: "roster", label: `Roster (${detail.musicians.length})` },
+              { id: "settings", label: "Settings" },
+            ]}
+            active={activeTab}
+            onChange={setActiveTab}
+          />
+
+          {activeTab === "lineup" &&
+            (!scheduleExists ? (
+              <GenerateLineupPanel
+                slug={slug}
+                ownerToken={ownerToken}
+                jam={detail.jam}
+                onCreated={handleScheduleCreated}
+              />
+            ) : (
+              <LineupSchedule
+                slug={slug}
+                ownerToken={ownerToken}
+                rounds={rounds}
+                musicians={detail.musicians}
+                nextRoundId={nextRound?.id ?? null}
+                onUpdated={upsertRound}
+              />
+            ))}
+          {activeTab === "roster" && rosterSection}
+          {activeTab === "settings" && settingsSection}
+        </div>
+      )}
     </div>
   );
 }

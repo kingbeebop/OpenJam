@@ -10,6 +10,8 @@ import { lineupLine } from "@/lib/lineup";
 import { properCase } from "@/lib/textCase";
 import RosterForm from "@/components/RosterForm";
 import QrModal from "@/components/QrModal";
+import PageLoading from "@/components/PageLoading";
+import StatusBadge from "@/components/StatusBadge";
 
 export default function PublicJamPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -59,7 +61,7 @@ export default function PublicJamPage() {
     return <div className="flex flex-1 items-center justify-center text-red-400">{error}</div>;
   }
   if (!detail) {
-    return <div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>;
+    return <PageLoading />;
   }
 
   const joinUrl = `${window.location.origin}/jam/${slug}/join`;
@@ -69,9 +71,9 @@ export default function PublicJamPage() {
       <div className="mb-8 flex items-start justify-between">
         <div>
           <h1 className="text-3xl font-bold">{detail.jam.name}</h1>
-          <p className="mt-1 text-zinc-400">
-            {detail.jam.status === "registration" ? "Registration open" : "Jam in progress"}
-          </p>
+          <div className="mt-2">
+            <StatusBadge status={detail.jam.status} />
+          </div>
         </div>
         <div className="flex flex-col items-end gap-2 text-sm">
           <Link href={`/jam/${slug}/visualizer`} className="text-amber-400 hover:underline">

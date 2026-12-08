@@ -16,6 +16,7 @@ import { Instrument, JamDetail, MusicianSelfInfo } from "@/lib/types";
 import RosterForm from "@/components/RosterForm";
 import NotifyMeButton from "@/components/NotifyMeButton";
 import RoundTimer from "@/components/RoundTimer";
+import PageLoading from "@/components/PageLoading";
 import { properCase } from "@/lib/textCase";
 
 function statusCopy(info: MusicianSelfInfo): { title: string; detail: string | null } {
@@ -126,7 +127,7 @@ export default function MyMusicianPage() {
     return <div className="flex flex-1 items-center justify-center text-red-400">{error}</div>;
   }
   if (!info) {
-    return <div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>;
+    return <PageLoading />;
   }
 
   const { title, detail } = statusCopy(info);

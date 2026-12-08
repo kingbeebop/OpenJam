@@ -62,7 +62,7 @@ export default function Home() {
             disabled={submitting || !name.trim()}
             className="mt-5 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Starting..." : "Start the jam"}
+            {submitting ? "Setting up..." : "Continue to setup →"}
           </button>
         </form>
 

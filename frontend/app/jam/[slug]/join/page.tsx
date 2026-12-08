@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { getJam, ApiError } from "@/lib/api";
 import { Instrument, JamDetail, Musician } from "@/lib/types";
 import RosterForm from "@/components/RosterForm";
+import PageLoading from "@/components/PageLoading";
 
 // Reached by scanning the QR code on the landing page — a minimal,
 // phone-friendly page for one person to add themselves, with nothing else
@@ -50,7 +51,7 @@ export default function JoinJamPage() {
     return <div className="flex flex-1 items-center justify-center text-red-400">{error}</div>;
   }
   if (!detail) {
-    return <div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>;
+    return <PageLoading />;
   }
 
   return (

@@ -11,6 +11,7 @@ import RequirementsEditor from "@/components/RequirementsEditor";
 import RoundDurationEditor from "@/components/RoundDurationEditor";
 import RoundLimitsEditor from "@/components/RoundLimitsEditor";
 import StartJamPanel from "@/components/StartJamPanel";
+import PageLoading from "@/components/PageLoading";
 
 // A one-time "finish setting up" step shown right after creating a jam —
 // define what a round should look like, then optionally start right
@@ -19,7 +20,7 @@ import StartJamPanel from "@/components/StartJamPanel";
 // once up front. useSearchParams() needs a Suspense boundary.
 export default function SetupJamPage() {
   return (
-    <Suspense fallback={<div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>}>
+    <Suspense fallback={<PageLoading />}>
       <SetupJamContent />
     </Suspense>
   );
@@ -107,7 +108,7 @@ function SetupJamContent() {
   }
 
   if (!mounted || !ownerToken || !detail || detail.jam.status !== "registration") {
-    return <div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>;
+    return <PageLoading />;
   }
 
   return (
