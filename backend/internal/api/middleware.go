@@ -21,9 +21,9 @@ func (s *Server) loadJam(next http.Handler) http.Handler {
 		slug := chi.URLParam(r, "slug")
 
 		var jam models.Jam
-		err := s.DB.QueryRow(r.Context(), `
-			SELECT id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at FROM jams WHERE slug = $1
-		`, slug).Scan(&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt)
+		err := scanJamRow(s.DB.QueryRow(r.Context(), `
+			SELECT `+jamColumns+` FROM jams WHERE slug = $1
+		`, slug), &jam)
 		if err == pgx.ErrNoRows {
 			writeError(w, http.StatusNotFound, "jam not found")
 			return

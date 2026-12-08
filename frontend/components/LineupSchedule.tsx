@@ -2,6 +2,7 @@
 
 import { Round, Musician } from "@/lib/types";
 import SlotPicker from "./SlotPicker";
+import { properCase } from "@/lib/textCase";
 
 const STATUS_STYLES: Record<Round["status"], string> = {
   current: "border-amber-500/70 bg-amber-500/15",
@@ -52,7 +53,7 @@ function RoundRow({
               <span className="w-24 shrink-0 text-xs font-medium uppercase tracking-wide text-zinc-500">
                 {slot.instrument}
               </span>
-              <span className="text-zinc-300">{slot.musicianName ?? "—"}</span>
+              <span className="text-zinc-300">{slot.musicianName ? properCase(slot.musicianName) : "—"}</span>
             </div>
           )
         )}

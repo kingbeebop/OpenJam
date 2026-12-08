@@ -176,6 +176,11 @@ down from `started_at` once a round is current, turning red and
 counting negative if it runs long; it's a visual cue only, nothing ends
 automatically.
 
+When the round that's current is the *last* one in the schedule (nothing
+queued after it), the visualizer's bottom ticker swaps its usual "Next
+Up: ..." for a **"Last Set!"** banner instead of a confusing "no one
+queued up" — see `lib/lineup.ts`'s `isLastRound`.
+
 ### Fairness: a schedule, not just a round
 
 `backend/internal/generator/generator.go` builds one round at a time the
@@ -188,9 +193,34 @@ tally. The net effect: a role with more willing players than slots
 cycles through everyone before it repeats anyone; a role with exactly
 enough players to fill it (the one drummer who's required every round)
 simply repeats every time, because there's no fairer option.
-`SuggestRoundCount` picks a default schedule length — long enough for
-the most-contested role to give everyone at least one turn — when the
-owner doesn't specify one.
+`SuggestRoundCount` works out one fair cycle through the roster; the
+default schedule length is **three times** that (`defaultLoopMultiplier`
+in `rounds.go`) so a small roster doesn't just run out after everyone's
+had one turn — reusing people round after round is completely fine and
+expected, not a bug. An explicit `maxRounds` (see below) takes over as
+the actual length instead, since there's no point generating more than
+the jam will ever be allowed to play.
+
+Two more optional, jam-wide knobs sit on top of each requirement's own
+min/max, set from Setup/Manage's "Round limits" panel
+(`PUT /api/jams/:slug/round-limits`):
+
+- **Min/max members per round** — a total-headcount band regardless of
+  instrument mix. `generator.balanceHeadcount` tops a round up (pulling
+  in whoever's least-played and still eligible) or trims it down
+  (removing whoever's most-played first) to fit the band — but a
+  requirement's own min/max always wins if the two constraints can't
+  both be satisfied (e.g. a max lower than the sum of every
+  requirement's own minimum).
+- **Max rounds, or an end time** — mutually exclusive (the API rejects
+  setting both). Neither one touches the generated schedule's length
+  directly; both are enforced where it actually matters, at
+  **Start Round**: starting is rejected (409) once the next round's
+  number would exceed `maxRounds`, or once starting now (plus the round
+  duration, if one's set) would run past `endAt`. `endAt` is stored as
+  an absolute instant — the frontend's datetime picker captures it in
+  whatever timezone the operator's own device is in, "local system
+  time" in the literal sense of the room's actual clock.
 
 ### Dropping out mid-schedule
 
@@ -209,11 +239,26 @@ projector. It asks for mic access, feeds the stream into Butterchurn
 (through a compressor/gain stage, and a scaled-down internal clock, both
 tuned to keep the motion calm rather than frantic), and subscribes to the
 SSE stream (with a slow polling fallback) to update: the current round's
-names/instruments at the top, and a news-ticker-style marquee along the
-bottom scrolling the next round's lineup. Whenever nothing's current, a
-NEXT UP screen fades in over the (paused, not torn down — no
-re-prompting for mic access) canvas with the next round's names, and
-fades back out the moment Manage starts one.
+title/names/instruments at the top — sized to actually read from across
+a room (large title, large name chips, not the compact text that's fine
+on a phone) — and a news-ticker-style marquee along the bottom scrolling
+the next round's lineup. Whenever nothing's current, a NEXT UP screen
+fades in over the (paused, not torn down — no re-prompting for mic
+access) canvas with the next round's names, and fades back out the
+moment Manage starts one.
+
+### Casing
+
+Musician names and instruments are stored exactly as typed (instruments
+additionally get lowercased for dedup — see "Editing instruments"
+below), and normalized only for *display*, everywhere, by the same two
+small helpers: `lib/textCase.ts`'s `properCase()` for names (handles
+sloppy/`ALL CAPS` input by title-casing each word) and Tailwind's
+`capitalize` class for instruments (safe since they're already
+lowercase in storage, so there's no inner capital to accidentally
+clobber). `lib/lineup.ts`'s `lineupEntries()` applies `properCase()` to
+names once, centrally, so every lineup display (Manage, the ticker, the
+visualizer, the NEXT UP screen) gets consistent casing for free.
 
 ### Live updates (SSE)
 
@@ -298,6 +343,11 @@ distinct from the owner-only roster routes.
   not get picked at all. Widening the band's floor or generating more
   rounds makes that less likely; it's never fixed by special-casing who
   "deserves" a slot.
+- Min/max members per round is the same kind of best-effort: max only
+  ever trims, min only ever tops up — neither forces an exact headcount
+  unless set to the same value, and both yield to a requirement's own
+  min/max if the two genuinely conflict (e.g. a max lower than the sum
+  of every requirement's own minimum).
 - The schedule is generated once; there's currently no "regenerate" if
   the owner wants a do-over after rounds already exist (create a new
   jam, or edit the generated schedule by hand from Manage instead).

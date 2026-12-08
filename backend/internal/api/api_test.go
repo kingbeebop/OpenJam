@@ -382,6 +382,136 @@ func TestDropoutLeavesGapWhenNoReplacementAvailable(t *testing.T) {
 	}
 }
 
+func TestRoundLimitsValidation(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Limits Validation")
+
+	bothSet := c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{
+		"maxRounds": 3, "endAt": "2030-01-01T00:00:00Z",
+	}, ownerToken)
+	if bothSet.Status != http.StatusBadRequest {
+		t.Fatalf("expected 400 setting both maxRounds and endAt, got %d: %s", bothSet.Status, bothSet.Raw)
+	}
+
+	badRange := c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{
+		"minMembers": 5, "maxMembers": 2,
+	}, ownerToken)
+	if badRange.Status != http.StatusBadRequest {
+		t.Fatalf("expected 400 for maxMembers < minMembers, got %d", badRange.Status)
+	}
+
+	badMaxRounds := c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{"maxRounds": 0}, ownerToken)
+	if badMaxRounds.Status != http.StatusBadRequest {
+		t.Fatalf("expected 400 for maxRounds <= 0, got %d", badMaxRounds.Status)
+	}
+
+	good := c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{
+		"minMembers": 1, "maxMembers": 3, "maxRounds": 2,
+	}, ownerToken)
+	if good.Status != http.StatusOK {
+		t.Fatalf("expected 200 for a valid round-limits update, got %d: %s", good.Status, good.Raw)
+	}
+	if good.Body["maxRounds"] != float64(2) {
+		t.Fatalf("expected maxRounds=2 to be saved, got %v", good.Body["maxRounds"])
+	}
+}
+
+func TestMaxRoundsEnforcedAtStart(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Max Rounds")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "drums", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{
+		"name": "Drummer", "instruments": []string{"drums"},
+	}, "")
+
+	// Generate 2 rounds first, then tighten maxRounds to 1 afterward —
+	// a schedule can outlive a later decision to cap how far the jam
+	// actually goes, and Start Round (not generation) is the real
+	// backstop for that.
+	gen := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{"numRounds": 2}, ownerToken)
+	if gen.Status != http.StatusCreated {
+		t.Fatalf("expected 201 generating a schedule, got %d: %s", gen.Status, gen.Raw)
+	}
+	c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{"maxRounds": 1}, ownerToken)
+
+	start1 := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if start1.Status != http.StatusOK {
+		t.Fatalf("expected round 1 to start fine (within maxRounds=1), got %d: %s", start1.Status, start1.Raw)
+	}
+	c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/end", nil, ownerToken)
+
+	start2 := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if start2.Status != http.StatusConflict {
+		t.Fatalf("expected 409 starting round 2 past maxRounds=1, got %d: %s", start2.Status, start2.Raw)
+	}
+}
+
+func TestEndAtEnforcedAtStart(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam End At")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{{"instrument": "drums", "minCount": 1, "maxCount": 1}},
+	}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{
+		"name": "Drummer", "instruments": []string{"drums"},
+	}, "")
+	c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{"endAt": "2000-01-01T00:00:00Z"}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{"numRounds": 1}, ownerToken)
+
+	start := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/start", nil, ownerToken)
+	if start.Status != http.StatusConflict {
+		t.Fatalf("expected 409 starting a round past a long-elapsed endAt, got %d: %s", start.Status, start.Raw)
+	}
+}
+
+func TestHeadcountLimitsAppliedToGeneratedSchedule(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Headcount")
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
+		"requirements": []map[string]any{
+			{"instrument": "drums", "minCount": 1, "maxCount": 1},
+			{"instrument": "guitar", "minCount": 0, "maxCount": 4},
+		},
+	}, ownerToken)
+	c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Drummer", "instruments": []string{"drums"}}, "")
+	for _, name := range []string{"G1", "G2", "G3", "G4"} {
+		c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": name, "instruments": []string{"guitar"}}, "")
+	}
+	// Pin min and max to the same value so every round lands on exactly
+	// 2 — plenty of guitarists are available to top up with if the
+	// random per-requirement pick comes in low, and to trim down from
+	// if it comes in high.
+	c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{"minMembers": 2, "maxMembers": 2}, ownerToken)
+
+	gen := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{"numRounds": 5}, ownerToken)
+	if gen.Status != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", gen.Status, gen.Raw)
+	}
+	var rounds []map[string]any
+	c.decode(gen.Raw, &rounds)
+	for _, rd := range rounds {
+		slots, _ := rd["slots"].([]any)
+		filled := 0
+		for _, sl := range slots {
+			if sl.(map[string]any)["musicianId"] != nil {
+				filled++
+			}
+		}
+		if filled != 2 {
+			t.Fatalf("expected exactly 2 filled slots per round pinned to min=max=2, got %d in round %v", filled, rd["roundNumber"])
+		}
+	}
+}
+
 func TestRequireOwnerTokenOnMutatingRoutes(t *testing.T) {
 	s := newTestServer(t)
 	c := newTestClient(t, s)
@@ -395,6 +525,7 @@ func TestRequireOwnerTokenOnMutatingRoutes(t *testing.T) {
 		{http.MethodPost, "/api/jams/" + slug + "/rounds/create-manual-schedule"},
 		{http.MethodPost, "/api/jams/" + slug + "/start"},
 		{http.MethodPut, "/api/jams/" + slug + "/round-duration"},
+		{http.MethodPut, "/api/jams/" + slug + "/round-limits"},
 	}
 	for _, tc := range cases {
 		resp := c.do(tc.method, tc.path, map[string]any{"requirements": []any{}, "autoAssign": true}, "")

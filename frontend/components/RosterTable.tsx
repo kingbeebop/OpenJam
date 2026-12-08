@@ -5,6 +5,7 @@ import { deleteMusician, updateMusician, ApiError } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { Instrument, Musician } from "@/lib/types";
 import InstrumentPicker from "@/components/InstrumentPicker";
+import { properCase } from "@/lib/textCase";
 
 export default function RosterTable({
   slug,
@@ -98,7 +99,7 @@ export default function RosterTable({
             ) : (
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="font-medium">{m.name}</span>{" "}
+                  <span className="font-medium">{properCase(m.name)}</span>{" "}
                   <span className="text-sm text-zinc-400 capitalize">
                     — {m.instruments.join(", ") || "no instruments"}
                   </span>
