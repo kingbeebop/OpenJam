@@ -62,9 +62,9 @@ func (s *Server) handleCreateJam(w http.ResponseWriter, r *http.Request) {
 		err = s.DB.QueryRow(r.Context(), `
 			INSERT INTO jams (name, slug, owner_token)
 			VALUES ($1, $2, $3)
-			RETURNING id, name, slug, owner_token, status, auto_assign, created_at
+			RETURNING id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at
 		`, req.Name, slug, ownerToken).Scan(
-			&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.CreatedAt,
+			&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt,
 		)
 
 		if err == nil {
@@ -118,12 +118,11 @@ func (s *Server) handleGetJam(w http.ResponseWriter, r *http.Request) {
 	}
 	detail.Instruments = instruments
 
-	announced, current, next, err := s.fetchCurrentAndNextRound(r.Context(), jam.ID)
+	current, next, err := s.fetchCurrentAndNextRound(r.Context(), jam.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load rounds")
 		return
 	}
-	detail.AnnouncedRound = announced
 	detail.CurrentRound = current
 	detail.NextRound = next
 
@@ -154,12 +153,50 @@ func (s *Server) handleStartJam(w http.ResponseWriter, r *http.Request) {
 		UPDATE jams
 		SET status = 'active', auto_assign = $1
 		WHERE id = $2
-		RETURNING id, name, slug, owner_token, status, auto_assign, created_at
+		RETURNING id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at
 	`, req.AutoAssign, jam.ID).Scan(
-		&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.CreatedAt,
+		&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start jam")
+		return
+	}
+
+	jam.OwnerToken = ""
+	s.Broker.Publish(jam.ID)
+	writeJSON(w, http.StatusOK, jam)
+}
+
+type updateRoundDurationRequest struct {
+	Seconds *int `json:"seconds"`
+}
+
+// handleUpdateRoundDuration sets (or clears, with seconds: null) the
+// jam's optional per-round time limit. Purely cosmetic server-side —
+// nothing here ends a round automatically; it's the frontend's
+// countdown (and its red/negative styling past zero) that cares.
+func (s *Server) handleUpdateRoundDuration(w http.ResponseWriter, r *http.Request) {
+	jam := jamFromCtx(r)
+
+	var req updateRoundDurationRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Seconds != nil && *req.Seconds <= 0 {
+		writeError(w, http.StatusBadRequest, "seconds must be greater than 0 (or omit/null to clear it)")
+		return
+	}
+
+	err := s.DB.QueryRow(r.Context(), `
+		UPDATE jams SET round_duration_seconds = $1
+		WHERE id = $2
+		RETURNING id, name, slug, owner_token, status, auto_assign, round_duration_seconds, created_at
+	`, req.Seconds, jam.ID).Scan(
+		&jam.ID, &jam.Name, &jam.Slug, &jam.OwnerToken, &jam.Status, &jam.AutoAssign, &jam.RoundDurationSeconds, &jam.CreatedAt,
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update round duration")
 		return
 	}
 

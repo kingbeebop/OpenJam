@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
+  getJam,
   getMusicianSelf,
   updateMusicianSelf,
   deleteMusicianSelf,
@@ -11,17 +12,12 @@ import {
   subscribeToJamEvents,
   ApiError,
 } from "@/lib/api";
-import { Instrument, MusicianSelfInfo } from "@/lib/types";
+import { Instrument, JamDetail, MusicianSelfInfo } from "@/lib/types";
 import RosterForm from "@/components/RosterForm";
 import NotifyMeButton from "@/components/NotifyMeButton";
+import RoundTimer from "@/components/RoundTimer";
 
 function statusCopy(info: MusicianSelfInfo): { title: string; detail: string | null } {
-  if (info.status === "announced") {
-    return {
-      title: "You're being announced! 📣",
-      detail: "Get ready — you're up as soon as the operator hits start.",
-    };
-  }
   if (info.status === "current") {
     return { title: "You're on now! 🎤", detail: info.round ? `Round ${info.round.roundNumber}` : null };
   }
@@ -42,6 +38,7 @@ export default function MyMusicianPage() {
   const { slug, musicianId } = useParams<{ slug: string; musicianId: string }>();
 
   const [info, setInfo] = useState<MusicianSelfInfo | null>(null);
+  const [jamDetail, setJamDetail] = useState<JamDetail | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -56,13 +53,15 @@ export default function MyMusicianPage() {
 
     async function load() {
       try {
-        const [selfInfo, instrumentList] = await Promise.all([
+        const [selfInfo, instrumentList, jam] = await Promise.all([
           getMusicianSelf(slug, musicianId),
           listInstruments(slug),
+          getJam(slug),
         ]);
         if (cancelled) return;
         setInfo(selfInfo);
         setInstruments(instrumentList);
+        setJamDetail(jam);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 404) {
@@ -139,6 +138,18 @@ export default function MyMusicianPage() {
       <div className="mt-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6 text-center">
         <p className="text-2xl font-bold text-amber-300">{title}</p>
         {detail && <p className="mt-1 text-sm text-zinc-400">{detail}</p>}
+        {info.status === "upcoming" &&
+          info.roundsUntil === 0 &&
+          jamDetail?.jam.roundDurationSeconds &&
+          jamDetail.currentRound?.startedAt && (
+            <>
+              <p className="mt-3 text-xs uppercase tracking-wide text-zinc-500">Time left in the current round</p>
+              <RoundTimer
+                startedAt={jamDetail.currentRound.startedAt}
+                durationSeconds={jamDetail.jam.roundDurationSeconds}
+              />
+            </>
+          )}
       </div>
 
       <p className="mt-4 text-center text-sm text-zinc-400 capitalize">

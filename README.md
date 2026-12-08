@@ -118,8 +118,9 @@ public, unauthenticated endpoint — that's the "open" in open jam.
 
 ### Data model
 
-`jams` → `musicians` (name + instruments), an `instruments` catalog per
-jam (seeded with common ones; anyone signing up can add a new one, which
+`jams` (with an optional `round_duration_seconds` — see below) →
+`musicians` (name + instruments), an `instruments` catalog per jam
+(seeded with common ones; anyone signing up can add a new one, which
 dedupes by normalized name so it can't fork into typo-variants), and
 `role_requirements` (instrument, min, max — "0 to 2 guitarists" etc). Each
 `round` has a fixed set of `round_slots` (one per unit of `max` for every
@@ -132,51 +133,74 @@ Three pages, the first two meant for the owner, the third for (up to) a
 separate device/screen:
 
 - **`/jam/[slug]/setup`** — a one-time step shown right after creating a
-  jam: round requirements + "start the jam," so there's something
-  structured to do immediately instead of landing on the full dashboard.
-  Purely a shortcut — everything here is also on Manage for later edits,
-  and you can skip straight there instead.
+  jam: round requirements, an optional round time limit, and "start the
+  jam," so there's something structured to do immediately instead of
+  landing on the full dashboard. Purely a shortcut — everything here is
+  also on Manage for later edits, and you can skip straight there instead.
 - **`/jam/[slug]/manage`** — everything the owner does on an ongoing
   basis: the same round requirements/instrument catalog/add-people/join-QR
-  setup, *and* live operation once the jam is active (the roster
-  view/edit, the current/announced lineup, and the two buttons that
-  drive a round forward — see below). The small QR-icon button next to
-  the title shows a QR for this exact page *with the owner token baked
-  in*, so another phone can scan it and get the same manage page there —
-  drive it from either device, or both at once.
+  setup, *and* live operation once the jam is active — building the full
+  lineup schedule, the current round + countdown timer (if one's
+  configured) with Start/End Round, and the whole schedule as an editable
+  list. The small QR-icon button next to the title shows a QR for this
+  exact page *with the owner token baked in*, so another phone can scan
+  it and get the same manage page there — drive it from either device,
+  or both at once.
 - **`/jam/[slug]/visualizer`** — the projector/iPad screen. Purely
   reactive: it never navigates anywhere on its own, it just reflects
   whatever happens on the manage page, live, over SSE.
 
-### Round lifecycle: upcoming → announced → current → played
+### The lineup schedule: built once, up front
 
-A round has one more state than you'd expect: `announced` sits between
-`upcoming` and `current`. The **"Next round"** button
-(`POST /api/jams/:slug/rounds/:id/advance`) moves the next upcoming round
-to `announced` — which is what makes the visualizer flash the full-screen
-"now taking the stage" takeover with everyone's name in huge text. The
-**"Start"** button (`POST /api/jams/:slug/rounds/:id/progress`) then
-moves it to `current`, which drops the takeover and returns the
-visualizer to its normal ambient view with the small overlay + ticker.
-Hitting "Next round" again closes out whatever was `current` to `played`
-and announces the following one — around and around.
+Instead of generating one round at a time, starting a jam's lineup
+(`POST /api/jams/:slug/rounds/generate-schedule`, or
+`.../rounds/create-manual-schedule` for manual) builds the *entire*
+schedule in one shot — however many rounds it takes to cycle fairly
+through the roster (see "Fairness" below), or however many the owner
+asks for. The whole thing shows up on Manage as an editable list; any
+upcoming (or current) round's slots can be reassigned right there,
+including whichever one is "next," so there's no separate "announce"
+step to fix a no-show before they're due up.
 
-Outside that flow, any round that isn't `played` yet can still have
-individual slots reassigned from a dropdown in the round list (e.g.
-someone called up for drums isn't actually there) — auto-assign and
-manual-from-the-pool both land in the same place, manual mode just
-starts with every slot empty for you to fill in.
+### Round lifecycle: upcoming → current → played
 
-### Auto-generated lineups
+Simpler than it used to be — no more in-between "announced" state. The
+**"Start Round"** button (`POST /api/jams/:slug/rounds/start`) always
+starts whichever upcoming round is next in line, in schedule order, and
+sets `started_at`. **"End Round"** (`POST /api/jams/:slug/rounds/end`)
+closes out whatever's current. Between the two — before the jam's first
+round, and in the gap after ending one — nothing is current, which is
+exactly the signal the visualizer uses to show its NEXT UP screen (see
+below). An optional per-jam round timer (set on Setup or Manage) counts
+down from `started_at` once a round is current, turning red and
+counting negative if it runs long; it's a visual cue only, nothing ends
+automatically.
 
-`POST /api/jams/:slug/rounds/generate` (see
-`backend/internal/generator/generator.go`) walks the requirements in
-order; for each one it pulls musicians who play that instrument and
-haven't already been placed in this round, ranks them by how many times
-they've played so far (fewest first, randomized among ties), and takes a
-random count between `min` and `max`. That's the whole fairness model —
-no persistent "turn order", just least-played-first with enough
-randomness that the same pairings don't show up every round.
+### Fairness: a schedule, not just a round
+
+`backend/internal/generator/generator.go` builds one round at a time the
+way it always has — rank eligible, not-yet-placed musicians by how many
+times they've played (fewest first, shuffled among ties), pick a random
+count within the requirement's min/max band. The new part
+(`GenerateSchedule`) just calls that in a loop for the whole schedule,
+feeding each round's picks forward into the next round's play-count
+tally. The net effect: a role with more willing players than slots
+cycles through everyone before it repeats anyone; a role with exactly
+enough players to fill it (the one drummer who's required every round)
+simply repeats every time, because there's no fairer option.
+`SuggestRoundCount` picks a default schedule length — long enough for
+the most-contested role to give everyone at least one turn — when the
+owner doesn't specify one.
+
+### Dropping out mid-schedule
+
+If a musician leaves — their own "drop out," or the owner removing them
+— any *upcoming* round they were slotted into gets a replacement pulled
+from the same fairness pool (least-played, not already booked elsewhere
+in that round) rather than just going silently empty.
+`current`/`played` rounds are left alone (the round already happened, or
+is happening); a slot with no one left to fill it stays an open gap,
+same as any other unfilled slot.
 
 ### Visualizer
 
@@ -185,9 +209,11 @@ projector. It asks for mic access, feeds the stream into Butterchurn
 (through a compressor/gain stage, and a scaled-down internal clock, both
 tuned to keep the motion calm rather than frantic), and subscribes to the
 SSE stream (with a slow polling fallback) to update: the current round's
-names/instruments at the top (or the full-screen takeover while a round
-is `announced`), and a news-ticker-style marquee along the bottom
-scrolling the next round's lineup.
+names/instruments at the top, and a news-ticker-style marquee along the
+bottom scrolling the next round's lineup. Whenever nothing's current, a
+NEXT UP screen fades in over the (paused, not torn down — no
+re-prompting for mic access) canvas with the next round's names, and
+fades back out the moment Manage starts one.
 
 ### Live updates (SSE)
 
@@ -225,7 +251,8 @@ me when I'm up" via the Web Push API (`components/NotifyMeButton.tsx`,
 everything else there works. The backend (`internal/api/push.go`) stores
 the subscription in `push_subscriptions` and fires a push — via
 [webpush-go](https://github.com/SherClockHolmes/webpush-go) and a VAPID
-keypair — to everyone slotted into a round the moment it's announced.
+keypair — the moment Start Round makes the *following* round "next": by
+then that round's musicians are the ones who need the heads-up.
 No `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` set means this silently does
 nothing (the button doesn't even render) rather than erroring; see
 `.env.example` for how to generate a pair.
@@ -235,10 +262,13 @@ nothing (the button doesn't even render) rather than erroring; see
 Signing up (whether through the main signup page or the QR-code join
 flow) redirects to `/jam/[slug]/musician/[musicianId]` — a personal page
 that needs no owner token, just the musician's own id as the capability.
-It live-updates via the SSE stream to show "you're on now," "N rounds
-until you're on," or "not scheduled yet," and lets that person edit their
-own name/instruments or drop out entirely (`.../musicians/:id/self`,
-public endpoints distinct from the owner-only roster routes).
+It live-updates via the SSE stream to show "You're on now! 🎤," "You're
+up next!" (with a live countdown of the current round's remaining time,
+if the jam has a timer configured, so they know roughly how long they've
+got), "N rounds until you're on," or "not scheduled yet" — and lets that
+person edit their own name/instruments or drop out entirely (with a
+confirm-first modal) via `.../musicians/:id/self`, public endpoints
+distinct from the owner-only roster routes.
 
 ## Known limitations / next steps
 
@@ -261,3 +291,13 @@ public endpoints distinct from the owner-only roster routes).
   considered and intentionally deferred (bigger lift: real sessions,
   a users table, OAuth credentials) in favor of shipping push
   notifications on the existing capability-link model first.
+- Fairness across a generated schedule is "as even as the random count
+  within each requirement's min/max band allows," not a hard guarantee —
+  a role with a wide band (e.g. 0–2 guitarists) can land on 0 for a
+  given round by chance, so on a short schedule someone eligible might
+  not get picked at all. Widening the band's floor or generating more
+  rounds makes that less likely; it's never fixed by special-casing who
+  "deserves" a slot.
+- The schedule is generated once; there's currently no "regenerate" if
+  the owner wants a do-over after rounds already exist (create a new
+  jam, or edit the generated schedule by hand from Manage instead).

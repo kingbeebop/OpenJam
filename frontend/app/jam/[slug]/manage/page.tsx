@@ -6,20 +6,22 @@ import Link from "next/link";
 import {
   getJam,
   listRounds,
-  generateRound,
-  createManualRound,
-  advanceRound,
-  progressRound,
+  startRound,
+  endRound,
   subscribeToJamEvents,
   ApiError,
 } from "@/lib/api";
 import { getOwnerToken, setOwnerToken } from "@/lib/ownerToken";
 import { useToast } from "@/components/ToastProvider";
+import { lineupLine } from "@/lib/lineup";
 import { Instrument, Jam, JamDetail, Musician, RoleRequirement, Round } from "@/lib/types";
 import RosterForm from "@/components/RosterForm";
 import RosterTable from "@/components/RosterTable";
 import RequirementsEditor from "@/components/RequirementsEditor";
-import RoundCard from "@/components/RoundCard";
+import RoundDurationEditor from "@/components/RoundDurationEditor";
+import GenerateLineupPanel from "@/components/GenerateLineupPanel";
+import LineupSchedule from "@/components/LineupSchedule";
+import RoundTimer from "@/components/RoundTimer";
 import StartJamPanel from "@/components/StartJamPanel";
 import QrModal from "@/components/QrModal";
 import OptionsMenu from "@/components/OptionsMenu";
@@ -40,11 +42,6 @@ export default function ManageJamPage() {
       <ManageJamContent />
     </Suspense>
   );
-}
-
-function lineupLine(round: Round): string {
-  const names = round.slots.filter((s) => s.musicianName).map((s) => `${s.musicianName} (${s.instrument})`);
-  return names.length > 0 ? names.join(" · ") : "Lineup not set yet";
 }
 
 function ManageJamContent() {
@@ -140,6 +137,10 @@ function ManageJamContent() {
     setDetail((prev) => (prev ? { ...prev, jam } : prev));
   }
 
+  function handleRoundDurationSaved(jam: Jam) {
+    setDetail((prev) => (prev ? { ...prev, jam } : prev));
+  }
+
   function upsertRound(round: Round) {
     setRounds((prev) => {
       const exists = prev.some((r) => r.id === round.id);
@@ -148,8 +149,8 @@ function ManageJamContent() {
     });
   }
 
-  function removeRound(roundId: string) {
-    setRounds((prev) => prev.filter((r) => r.id !== roundId));
+  function handleScheduleCreated(schedule: Round[]) {
+    setRounds(schedule.slice().sort((a, b) => a.roundNumber - b.roundNumber));
   }
 
   function handleClaim(e: React.FormEvent) {
@@ -159,39 +160,17 @@ function ManageJamContent() {
     setToken(tokenInput.trim());
   }
 
-  const announced = rounds.find((r) => r.status === "announced") ?? null;
   const current = rounds.find((r) => r.status === "current") ?? null;
   const upcoming = rounds.filter((r) => r.status === "upcoming").sort((a, b) => a.roundNumber - b.roundNumber);
-  const played = rounds.filter((r) => r.status === "played").slice().reverse();
+  const nextRound = upcoming[0] ?? null;
+  const scheduleExists = rounds.length > 0;
 
-  async function handleNextRound() {
-    if (!ownerToken || !detail) return;
+  async function handleStartRoundClick() {
+    if (!ownerToken) return;
     setBusy(true);
     try {
-      let target = upcoming[0];
-      if (!target) {
-        if (!detail.jam.autoAssign) {
-          toast.error("No upcoming round queued — add one below and assign musicians first.");
-          return;
-        }
-        target = await generateRound(slug, ownerToken);
-        upsertRound(target);
-      }
-      const updated = await advanceRound(slug, target.id, ownerToken);
-      upsertRound(updated);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Failed to move to the next round");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleStartAnnounced() {
-    if (!ownerToken || !announced) return;
-    setBusy(true);
-    try {
-      const updated = await progressRound(slug, announced.id, ownerToken);
-      upsertRound(updated);
+      const round = await startRound(slug, ownerToken);
+      upsertRound(round);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to start the round");
     } finally {
@@ -199,14 +178,14 @@ function ManageJamContent() {
     }
   }
 
-  async function handleManualRound() {
-    if (!ownerToken) return;
+  async function handleEndRoundClick() {
+    if (!ownerToken || !current) return;
     setBusy(true);
     try {
-      const round = await createManualRound(slug, ownerToken);
-      upsertRound(round);
+      await endRound(slug, ownerToken);
+      setRounds((prev) => prev.map((r) => (r.id === current.id ? { ...r, status: "played" } : r)));
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Failed to add round");
+      toast.error(err instanceof ApiError ? err.message : "Failed to end the round");
     } finally {
       setBusy(false);
     }
@@ -323,125 +302,62 @@ function ManageJamContent() {
           onSaved={handleRequirementsSaved}
           onInstrumentAdded={handleInstrumentAdded}
         />
+        <RoundDurationEditor slug={slug} ownerToken={ownerToken} jam={detail.jam} onSaved={handleRoundDurationSaved} />
 
         {isRegistration ? (
           <StartJamPanel slug={slug} ownerToken={ownerToken} onStarted={handleJamStarted} />
+        ) : !scheduleExists ? (
+          <GenerateLineupPanel slug={slug} ownerToken={ownerToken} jam={detail.jam} onCreated={handleScheduleCreated} />
         ) : (
           <>
-            {/* The big "what's happening right now" panel, with the two
-                primary flow actions: announce the next round, then start it. */}
+            {/* The "what's happening right now" panel — timer at the top
+                when one's configured, then whichever of Start/End Round
+                actually applies. */}
             <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6">
-              {announced ? (
-                <>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">
-                    Announced — round {announced.roundNumber}
-                  </p>
-                  <p className="mt-1 text-xl font-semibold">{lineupLine(announced)}</p>
-                  <button
-                    onClick={handleStartAnnounced}
-                    disabled={busy}
-                    className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-                  >
-                    {busy ? "Starting..." : "▶ Start — back to normal visualizer"}
-                  </button>
-                </>
-              ) : current ? (
+              {current ? (
                 <>
                   <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">
                     Now playing — round {current.roundNumber}
                   </p>
+                  {detail.jam.roundDurationSeconds && current.startedAt && (
+                    <RoundTimer startedAt={current.startedAt} durationSeconds={detail.jam.roundDurationSeconds} />
+                  )}
                   <p className="mt-1 text-xl font-semibold">{lineupLine(current)}</p>
                   <button
-                    onClick={handleNextRound}
+                    onClick={handleEndRoundClick}
                     disabled={busy}
                     className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
                   >
-                    {busy ? "Working..." : "⏭ Next round"}
+                    {busy ? "Ending..." : "⏹ End Round"}
+                  </button>
+                </>
+              ) : nextRound ? (
+                <>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">
+                    Up next — round {nextRound.roundNumber}
+                  </p>
+                  <p className="mt-1 text-xl font-semibold">{lineupLine(nextRound)}</p>
+                  <button
+                    onClick={handleStartRoundClick}
+                    disabled={busy}
+                    className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {busy ? "Starting..." : "▶ Start Round"}
                   </button>
                 </>
               ) : (
-                <>
-                  <p className="text-xl font-semibold">Nothing playing yet</p>
-                  <p className="mt-1 text-sm text-zinc-400">
-                    Hit next round to {detail.jam.autoAssign ? "generate and announce" : "announce"} the first one.
-                  </p>
-                  <button
-                    onClick={handleNextRound}
-                    disabled={busy}
-                    className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-                  >
-                    {busy ? "Working..." : "⏭ Next round"}
-                  </button>
-                </>
+                <p className="text-xl font-semibold">🎉 Every round has been played — the jam is done!</p>
               )}
             </div>
 
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold">Rounds</h2>
-                <button
-                  onClick={handleManualRound}
-                  disabled={busy}
-                  className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
-                >
-                  + Manual round
-                </button>
-              </div>
-
-              <div className="mt-4 space-y-3">
-                {[announced, current].filter((r): r is Round => r !== null).map((round) => (
-                  <RoundCard
-                    key={round.id}
-                    slug={slug}
-                    ownerToken={ownerToken}
-                    round={round}
-                    musicians={detail.musicians}
-                    canStart={false}
-                    onUpdated={upsertRound}
-                    onDeleted={removeRound}
-                  />
-                ))}
-                {upcoming.map((round) => (
-                  <RoundCard
-                    key={round.id}
-                    slug={slug}
-                    ownerToken={ownerToken}
-                    round={round}
-                    musicians={detail.musicians}
-                    canStart
-                    onUpdated={upsertRound}
-                    onDeleted={removeRound}
-                  />
-                ))}
-                {!announced && !current && upcoming.length === 0 && (
-                  <p className="text-sm text-zinc-500">
-                    {detail.jam.autoAssign
-                      ? "No rounds queued yet — \"Next round\" above will generate one."
-                      : "No rounds queued yet — add a manual round and assign musicians from the pool."}
-                  </p>
-                )}
-              </div>
-
-              {played.length > 0 && (
-                <details className="mt-5">
-                  <summary className="cursor-pointer text-sm text-zinc-500">History ({played.length} played)</summary>
-                  <div className="mt-3 space-y-3">
-                    {played.map((round) => (
-                      <RoundCard
-                        key={round.id}
-                        slug={slug}
-                        ownerToken={ownerToken}
-                        round={round}
-                        musicians={detail.musicians}
-                        canStart={false}
-                        onUpdated={upsertRound}
-                        onDeleted={removeRound}
-                      />
-                    ))}
-                  </div>
-                </details>
-              )}
-            </div>
+            <LineupSchedule
+              slug={slug}
+              ownerToken={ownerToken}
+              rounds={rounds}
+              musicians={detail.musicians}
+              nextRoundId={nextRound?.id ?? null}
+              onUpdated={upsertRound}
+            />
           </>
         )}
       </div>

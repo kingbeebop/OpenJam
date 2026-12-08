@@ -6,6 +6,7 @@ export interface Jam {
   slug: string;
   status: JamStatus;
   autoAssign: boolean;
+  roundDurationSeconds: number | null;
   createdAt: string;
 }
 
@@ -33,7 +34,7 @@ export interface RoleRequirement {
   sortOrder: number;
 }
 
-export type RoundStatus = "upcoming" | "announced" | "current" | "played";
+export type RoundStatus = "upcoming" | "current" | "played";
 
 export interface RoundSlot {
   id: string;
@@ -59,7 +60,6 @@ export interface JamDetail {
   musicians: Musician[];
   requirements: RoleRequirement[];
   instruments: Instrument[];
-  announcedRound: Round | null;
   currentRound: Round | null;
   nextRound: Round | null;
 }
@@ -69,7 +69,7 @@ export interface CreateJamResponse {
   ownerToken: string;
 }
 
-export type MusicianQueueStatus = "announced" | "current" | "upcoming" | "unscheduled";
+export type MusicianQueueStatus = "current" | "upcoming" | "unscheduled";
 
 export interface MusicianSelfInfo {
   musician: Musician;

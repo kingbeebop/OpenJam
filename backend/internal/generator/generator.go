@@ -103,3 +103,60 @@ func Empty(requirements []Requirement) []SlotPlan {
 	}
 	return plan
 }
+
+// SuggestRoundCount picks a default number of rounds for a fresh
+// schedule: enough that the most-contested role (the one with the most
+// eligible musicians relative to how many of them can play per round)
+// gets to cycle through everyone who plays it at least once.
+func SuggestRoundCount(requirements []Requirement, musicians []MusicianOption) int {
+	best := 1
+	for _, req := range requirements {
+		if req.MaxCount <= 0 {
+			continue
+		}
+		pool := 0
+		for _, m := range musicians {
+			if instrumentSet(m.Instruments)[req.Instrument] {
+				pool++
+			}
+		}
+		if pool == 0 {
+			continue
+		}
+		rounds := (pool + req.MaxCount - 1) / req.MaxCount // ceil
+		if rounds > best {
+			best = rounds
+		}
+	}
+	return best
+}
+
+// GenerateSchedule builds a whole set of rounds at once instead of one
+// at a time: each round's picks feed forward into a local play-count
+// tally that the next round's Generate() call sees, so — starting from
+// whatever's already true historically — fairness compounds across the
+// entire schedule. A role with more willing players than it has slots
+// for cycles through everyone before anyone repeats; a role with
+// exactly as many players as it needs (the one drummer who's required
+// every round) simply repeats every time, which is the correct,
+// unavoidable outcome rather than a bug.
+func GenerateSchedule(requirements []Requirement, musicians []MusicianOption, numRounds int, rng *rand.Rand) [][]SlotPlan {
+	pool := make([]MusicianOption, len(musicians))
+	copy(pool, musicians)
+	byID := make(map[string]*MusicianOption, len(pool))
+	for i := range pool {
+		byID[pool[i].ID] = &pool[i]
+	}
+
+	schedule := make([][]SlotPlan, numRounds)
+	for i := 0; i < numRounds; i++ {
+		plan := Generate(requirements, pool, rng)
+		schedule[i] = plan
+		for _, sp := range plan {
+			if sp.MusicianID != nil {
+				byID[*sp.MusicianID].PlayCount++
+			}
+		}
+	}
+	return schedule
+}

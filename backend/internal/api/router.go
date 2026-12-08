@@ -70,18 +70,18 @@ func NewRouter(s *Server, allowedOrigins []string) http.Handler {
 				r.Use(s.requireOwner)
 
 				r.Post("/start", s.handleStartJam)
+				r.Put("/round-duration", s.handleUpdateRoundDuration)
 
 				r.Put("/musicians/{musicianID}", s.handleUpdateMusician)
 				r.Delete("/musicians/{musicianID}", s.handleDeleteMusician)
 
 				r.Put("/requirements", s.handleUpdateRequirements)
 
-				r.Post("/rounds/generate", s.handleGenerateRound)
-				r.Post("/rounds", s.handleCreateManualRound)
+				r.Post("/rounds/generate-schedule", s.handleGenerateSchedule)
+				r.Post("/rounds/create-manual-schedule", s.handleCreateManualSchedule)
 				r.Put("/rounds/{roundID}/slots/{slotID}", s.handleUpdateSlot)
-				r.Post("/rounds/{roundID}/advance", s.handleAdvanceRound)
-				r.Post("/rounds/{roundID}/progress", s.handleProgressRound)
-				r.Delete("/rounds/{roundID}", s.handleDeleteRound)
+				r.Post("/rounds/start", s.handleStartRound)
+				r.Post("/rounds/end", s.handleEndRound)
 			})
 		})
 	})
