@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { updateSlot, ApiError } from "@/lib/api";
 import { Musician, Round, RoundSlot } from "@/lib/types";
+import { properCase } from "@/lib/textCase";
 
 export default function SlotPicker({
   slug,
@@ -52,14 +53,14 @@ export default function SlotPicker({
         <option value="">— unassigned —</option>
         {eligible.map((m) => (
           <option key={m.id} value={m.id}>
-            {m.name}
+            {properCase(m.name)}
           </option>
         ))}
         {/* If someone is assigned but no longer lists this instrument
             (e.g. edited after the slot was filled), still show them so the
             select doesn't silently drop their name. */}
         {slot.musicianId && !eligible.some((m) => m.id === slot.musicianId) && slot.musicianName && (
-          <option value={slot.musicianId}>{slot.musicianName} (no longer listed)</option>
+          <option value={slot.musicianId}>{properCase(slot.musicianName)} (no longer listed)</option>
         )}
       </select>
       {error && <span className="text-xs text-red-400">{error}</span>}

@@ -314,6 +314,38 @@ func (s *Server) resolveScheduleInputs(w http.ResponseWriter, r *http.Request, j
 	return requirements, musicians, true
 }
 
+// defaultLoopMultiplier inflates the "one fair cycle" suggestion from
+// generator.SuggestRoundCount when the owner hasn't given an explicit
+// round count or a MaxRounds cap. Without this, a small roster (say, 4
+// people who all play the same required instrument) would get exactly
+// one round generated, and the schedule would simply run out after
+// that — "nothing queued up next" — even though reusing the same
+// musicians round after round is completely fine. Multiplying gives
+// several laps of headroom instead of a schedule that dead-ends after one.
+const defaultLoopMultiplier = 3
+
+// resolveNumRounds figures out how many rounds to generate: an explicit
+// request wins (clamped to the jam's MaxRounds cap, if any); otherwise
+// MaxRounds itself if set (no point generating more than the jam will
+// ever be allowed to play); otherwise a generous multiple of one fair
+// cycle through the roster.
+func resolveNumRounds(requested int, jam *models.Jam, requirements []generator.Requirement, musicians []generator.MusicianOption) int {
+	if requested > 0 {
+		if jam.MaxRounds != nil && requested > *jam.MaxRounds {
+			return *jam.MaxRounds
+		}
+		return requested
+	}
+	if jam.MaxRounds != nil {
+		return *jam.MaxRounds
+	}
+	return generator.SuggestRoundCount(requirements, musicians) * defaultLoopMultiplier
+}
+
+func headcountOptions(jam *models.Jam) generator.Options {
+	return generator.Options{MinMembers: jam.MinMembersPerRound, MaxMembers: jam.MaxMembersPerRound}
+}
+
 func (s *Server) handleGenerateSchedule(w http.ResponseWriter, r *http.Request) {
 	jam := jamFromCtx(r)
 	ctx := r.Context()
@@ -329,13 +361,10 @@ func (s *Server) handleGenerateSchedule(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	numRounds := req.NumRounds
-	if numRounds <= 0 {
-		numRounds = generator.SuggestRoundCount(requirements, musicians)
-	}
+	numRounds := resolveNumRounds(req.NumRounds, jam, requirements, musicians)
 
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	schedule := generator.GenerateSchedule(requirements, musicians, numRounds, rng)
+	schedule := generator.GenerateSchedule(requirements, musicians, numRounds, headcountOptions(jam), rng)
 
 	rounds, err := s.insertSchedule(ctx, jam.ID, schedule)
 	if err != nil {
@@ -362,10 +391,7 @@ func (s *Server) handleCreateManualSchedule(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	numRounds := req.NumRounds
-	if numRounds <= 0 {
-		numRounds = generator.SuggestRoundCount(requirements, musicians)
-	}
+	numRounds := resolveNumRounds(req.NumRounds, jam, requirements, musicians)
 
 	schedule := make([][]generator.SlotPlan, numRounds)
 	for i := range schedule {
@@ -461,6 +487,22 @@ func (s *Server) handleStartRound(w http.ResponseWriter, r *http.Request) {
 	if next == nil {
 		writeError(w, http.StatusNotFound, "no upcoming round to start")
 		return
+	}
+
+	if jam.MaxRounds != nil && next.RoundNumber > *jam.MaxRounds {
+		writeError(w, http.StatusConflict, "the jam's max rounds has already been reached")
+		return
+	}
+	if jam.EndAt != nil {
+		now := time.Now()
+		projectedEnd := now
+		if jam.RoundDurationSeconds != nil {
+			projectedEnd = now.Add(time.Duration(*jam.RoundDurationSeconds) * time.Second)
+		}
+		if !projectedEnd.Before(*jam.EndAt) {
+			writeError(w, http.StatusConflict, "starting another round now would run past the jam's end time")
+			return
+		}
 	}
 
 	if _, err := s.DB.Exec(ctx, `

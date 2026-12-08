@@ -7,6 +7,10 @@ export interface Jam {
   status: JamStatus;
   autoAssign: boolean;
   roundDurationSeconds: number | null;
+  minMembersPerRound: number | null;
+  maxMembersPerRound: number | null;
+  maxRounds: number | null;
+  endAt: string | null;
   createdAt: string;
 }
 

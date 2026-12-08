@@ -21,7 +21,7 @@ func TestGenerateRespectsMinMax(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 
 	for i := 0; i < 50; i++ {
-		plan := Generate(reqs, musicians, rng)
+		plan := Generate(reqs, musicians, Options{}, rng)
 
 		// Every requirement contributes exactly MaxCount slots, filled or not.
 		counts := map[string]int{}
@@ -62,7 +62,7 @@ func TestGenerateNoDuplicateMusicianInRound(t *testing.T) {
 	rng := rand.New(rand.NewSource(2))
 
 	for i := 0; i < 20; i++ {
-		plan := Generate(reqs, musicians, rng)
+		plan := Generate(reqs, musicians, Options{}, rng)
 		filledBy := map[string]int{}
 		for _, sp := range plan {
 			if sp.MusicianID != nil {
@@ -85,7 +85,7 @@ func TestGenerateFairnessPrefersLeastPlayed(t *testing.T) {
 
 	neverPlayedWins := 0
 	for i := 0; i < 50; i++ {
-		plan := Generate(reqs, musicians, rng)
+		plan := Generate(reqs, musicians, Options{}, rng)
 		if plan[0].MusicianID != nil && *plan[0].MusicianID == "never-played" {
 			neverPlayedWins++
 		}
@@ -135,7 +135,7 @@ func TestGenerateScheduleRotatesEveryoneEvenly(t *testing.T) {
 	// 8 rounds across 4 equally-qualified guitarists should land each
 	// of them exactly twice — no one sits out, no one's booked thrice
 	// before someone else gets a second turn.
-	schedule := GenerateSchedule(reqs, musicians, 8, rng)
+	schedule := GenerateSchedule(reqs, musicians, 8, Options{}, rng)
 	if len(schedule) != 8 {
 		t.Fatalf("expected 8 rounds, got %d", len(schedule))
 	}
@@ -160,10 +160,107 @@ func TestGenerateScheduleDoesNotMutateInputSlice(t *testing.T) {
 	musicians := []MusicianOption{{ID: "g1", Instruments: []string{"guitar"}, PlayCount: 0}}
 	rng := rand.New(rand.NewSource(7))
 
-	GenerateSchedule(reqs, musicians, 5, rng)
+	GenerateSchedule(reqs, musicians, 5, Options{}, rng)
 
 	if musicians[0].PlayCount != 0 {
 		t.Fatalf("expected the caller's slice to be untouched, got PlayCount=%d", musicians[0].PlayCount)
+	}
+}
+
+func TestGenerateMaxMembersTrimsDownWithoutBreakingRoleMins(t *testing.T) {
+	// 1 required drummer, 0-4 guitarists, roster has 1 drummer + 4
+	// guitarists. With MaxMembers=2, total must shrink to 2 even though
+	// the guitar band alone could offer up to 4 — but the drummer's own
+	// min=1 must always survive the trim.
+	reqs := []Requirement{
+		{Instrument: "drums", MinCount: 1, MaxCount: 1, SortOrder: 0},
+		{Instrument: "guitar", MinCount: 0, MaxCount: 4, SortOrder: 1},
+	}
+	musicians := []MusicianOption{
+		{ID: "drummer", Instruments: []string{"drums"}},
+		{ID: "g1", Instruments: []string{"guitar"}},
+		{ID: "g2", Instruments: []string{"guitar"}},
+		{ID: "g3", Instruments: []string{"guitar"}},
+		{ID: "g4", Instruments: []string{"guitar"}},
+	}
+	rng := rand.New(rand.NewSource(11))
+	max := 2
+	opts := Options{MaxMembers: &max}
+
+	for i := 0; i < 30; i++ {
+		plan := Generate(reqs, musicians, opts, rng)
+		filled := 0
+		drummerFilled := false
+		for _, sp := range plan {
+			if sp.MusicianID != nil {
+				filled++
+				if sp.Instrument == "drums" {
+					drummerFilled = true
+				}
+			}
+		}
+		// MaxMembers is a ceiling, not a forced target — the random
+		// per-requirement pick can legitimately land under it with no
+		// trimming needed at all. What must always hold: never over the
+		// ceiling, and the drummer's own MinCount=1 always survives.
+		if filled > max {
+			t.Fatalf("expected at most %d filled slots under MaxMembers, got %d", max, filled)
+		}
+		if !drummerFilled {
+			t.Fatalf("expected the drummer's own MinCount=1 to survive the headcount trim")
+		}
+	}
+}
+
+func TestGenerateMinMembersTopsUpWithoutExceedingRoleMax(t *testing.T) {
+	// 0-1 drummer, 0-1 bassist, roster has 1 of each. Both default to a
+	// random 0 or 1; MinMembers=2 should force both slots to fill
+	// whenever there's slack to do so and candidates exist.
+	reqs := []Requirement{
+		{Instrument: "drums", MinCount: 0, MaxCount: 1, SortOrder: 0},
+		{Instrument: "bass", MinCount: 0, MaxCount: 1, SortOrder: 1},
+	}
+	musicians := []MusicianOption{
+		{ID: "drummer", Instruments: []string{"drums"}},
+		{ID: "bassist", Instruments: []string{"bass"}},
+	}
+	rng := rand.New(rand.NewSource(12))
+	min := 2
+	opts := Options{MinMembers: &min}
+
+	for i := 0; i < 30; i++ {
+		plan := Generate(reqs, musicians, opts, rng)
+		filled := 0
+		for _, sp := range plan {
+			if sp.MusicianID != nil {
+				filled++
+			}
+		}
+		if filled != 2 {
+			t.Fatalf("expected both slots filled to satisfy MinMembers=2, got %d", filled)
+		}
+	}
+}
+
+func TestGenerateMinMembersStopsAtRoleMaxWhenNoOneElseIsEligible(t *testing.T) {
+	// Only one drummer exists at all, MaxCount=1 for drums — MinMembers
+	// can ask for more total members than the roster can actually
+	// supply; it should fill what it can and stop, not loop forever.
+	reqs := []Requirement{{Instrument: "drums", MinCount: 0, MaxCount: 1, SortOrder: 0}}
+	musicians := []MusicianOption{{ID: "drummer", Instruments: []string{"drums"}}}
+	rng := rand.New(rand.NewSource(13))
+	min := 5
+	opts := Options{MinMembers: &min}
+
+	plan := Generate(reqs, musicians, opts, rng)
+	filled := 0
+	for _, sp := range plan {
+		if sp.MusicianID != nil {
+			filled++
+		}
+	}
+	if filled != 1 {
+		t.Fatalf("expected the single eligible drummer filled and no infinite loop, got %d filled", filled)
 	}
 }
 

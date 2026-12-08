@@ -16,6 +16,7 @@ import { Instrument, JamDetail, MusicianSelfInfo } from "@/lib/types";
 import RosterForm from "@/components/RosterForm";
 import NotifyMeButton from "@/components/NotifyMeButton";
 import RoundTimer from "@/components/RoundTimer";
+import { properCase } from "@/lib/textCase";
 
 function statusCopy(info: MusicianSelfInfo): { title: string; detail: string | null } {
   if (info.status === "current") {
@@ -133,7 +134,7 @@ export default function MyMusicianPage() {
   return (
     <div className="mx-auto w-full max-w-md px-6 py-12">
       <p className="text-center text-sm text-zinc-500">{info.jamName}</p>
-      <h1 className="mt-1 text-center text-2xl font-bold">{info.musician.name}</h1>
+      <h1 className="mt-1 text-center text-2xl font-bold">{properCase(info.musician.name)}</h1>
 
       <div className="mt-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6 text-center">
         <p className="text-2xl font-bold text-amber-300">{title}</p>

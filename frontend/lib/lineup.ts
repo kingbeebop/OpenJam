@@ -1,15 +1,19 @@
 import { Round } from "./types";
+import { properCase } from "./textCase";
 
 export interface LineupEntry {
   name: string;
   instrument: string;
 }
 
+// Names are proper-cased here so every place that renders a lineup
+// (manage, the ticker, the visualizer, the NEXT UP screen) gets
+// consistent casing for free instead of each reimplementing it.
 export function lineupEntries(round: Round | null): LineupEntry[] {
   if (!round) return [];
   return round.slots
     .filter((s) => !!s.musicianName)
-    .map((s) => ({ name: s.musicianName as string, instrument: s.instrument }));
+    .map((s) => ({ name: properCase(s.musicianName as string), instrument: s.instrument }));
 }
 
 // One-line summary used in compact panels — "Sam (drums) · Lee (bass)",
@@ -19,4 +23,11 @@ export function lineupLine(round: Round | null): string {
   const entries = lineupEntries(round);
   if (entries.length === 0) return `Round ${round.roundNumber} — lineup not set yet`;
   return entries.map((e) => `${e.name} (${e.instrument})`).join(" · ");
+}
+
+// True exactly when a round is current and there's nothing queued up
+// after it — the schedule's final round, mid-play. Drives the
+// "LAST SET!" ticker copy instead of a misleading "no one queued up".
+export function isLastRound(current: Round | null, next: Round | null): boolean {
+  return current !== null && next === null;
 }
