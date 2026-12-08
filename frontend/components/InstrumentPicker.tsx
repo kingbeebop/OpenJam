@@ -4,10 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { addInstrument, ApiError } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { Instrument, Musician } from "@/lib/types";
-
-// Always shown first in the dropdown, in this order, regardless of
-// popularity — the instruments almost every jam has someone for.
-const PINNED = ["guitar", "bass", "drums", "vocals", "keys"];
+import { orderInstruments, filterInstruments } from "@/lib/instrumentOrder";
 
 // A combobox: click/focus the field to open a dropdown of instrument
 // chips (pinned favorites first, then the rest of the catalog ranked by
@@ -50,34 +47,10 @@ export default function InstrumentPicker({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [open]);
 
-  const popularity = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const m of musicians) {
-      for (const inst of m.instruments) {
-        counts.set(inst, (counts.get(inst) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [musicians]);
-
-  const orderedOptions = useMemo(() => {
-    const pinned = PINNED.map((name) => instruments.find((i) => i.name === name)).filter(
-      (i): i is Instrument => !!i
-    );
-    const pinnedNames = new Set(pinned.map((i) => i.name));
-    const rest = [...instruments]
-      .filter((i) => !pinnedNames.has(i.name))
-      .sort((a, b) => {
-        const diff = (popularity.get(b.name) ?? 0) - (popularity.get(a.name) ?? 0);
-        return diff !== 0 ? diff : a.name.localeCompare(b.name);
-      });
-    return [...pinned, ...rest];
-  }, [instruments, popularity]);
-
-  const query_ = query.trim().toLowerCase();
-  const filtered = query_ ? orderedOptions.filter((i) => i.name.includes(query_)) : orderedOptions;
-  const exactMatch = instruments.some((i) => i.name === query_);
-  const showAddNew = query_.length > 0 && !exactMatch;
+  const orderedOptions = useMemo(() => orderInstruments(instruments, musicians), [instruments, musicians]);
+  const filtered = useMemo(() => filterInstruments(orderedOptions, query), [orderedOptions, query]);
+  const exactMatch = instruments.some((i) => i.name === query.trim().toLowerCase());
+  const showAddNew = query.trim().length > 0 && !exactMatch;
 
   function toggle(name: string) {
     onChange(selected.includes(name) ? selected.filter((i) => i !== name) : [...selected, name]);
