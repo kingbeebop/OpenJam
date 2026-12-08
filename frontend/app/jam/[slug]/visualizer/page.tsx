@@ -6,7 +6,7 @@ import { getJam, subscribeToJamEvents } from "@/lib/api";
 import { JamDetail } from "@/lib/types";
 import VisualizerCanvas from "@/components/VisualizerCanvas";
 import NextUpTicker from "@/components/NextUpTicker";
-import AnnouncementOverlay from "@/components/AnnouncementOverlay";
+import NextUpScreen from "@/components/NextUpScreen";
 
 // SSE drives near-instant updates; this is just a safety net in case the
 // stream drops and the browser's auto-reconnect hasn't kicked in yet.
@@ -39,40 +39,43 @@ export default function VisualizerPage() {
     };
   }, [slug]);
 
-  const announced = detail?.announcedRound ?? null;
   const current = detail?.currentRound ?? null;
   const currentLineup =
     current?.slots.filter((s) => s.musicianName).map((s) => `${s.musicianName} — ${s.instrument}`) ?? [];
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-black">
-      <VisualizerCanvas />
+      <VisualizerCanvas active={!!current} />
 
-      {!announced && (
+      {current && (
         <div className="pointer-events-none absolute left-0 right-0 top-0 flex flex-col items-center gap-2 p-8 text-center">
           <h1 className="text-2xl font-bold text-white/90 drop-shadow">{detail?.jam.name}</h1>
-          {current ? (
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              {currentLineup.length > 0 ? (
-                currentLineup.map((line) => (
-                  <span
-                    key={line}
-                    className="rounded-full bg-black/60 px-4 py-1.5 text-lg font-semibold text-amber-300 backdrop-blur"
-                  >
-                    {line}
-                  </span>
-                ))
-              ) : (
-                <span className="text-zinc-400">Round {current.roundNumber} — lineup not set yet</span>
-              )}
-            </div>
-          ) : (
-            <span className="text-zinc-400">Waiting for the next round...</span>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {currentLineup.length > 0 ? (
+              currentLineup.map((line) => (
+                <span
+                  key={line}
+                  className="rounded-full bg-black/60 px-4 py-1.5 text-lg font-semibold text-amber-300 backdrop-blur"
+                >
+                  {line}
+                </span>
+              ))
+            ) : (
+              <span className="text-zinc-400">Round {current.roundNumber} — lineup not set yet</span>
+            )}
+          </div>
         </div>
       )}
 
-      {announced && <AnnouncementOverlay round={announced} />}
+      {/* Fades in over the (now paused) canvas whenever nothing's
+          current — elegant pause/resume instead of a hard cut. */}
+      <div
+        className={`absolute inset-0 transition-opacity duration-700 ${
+          current ? "pointer-events-none opacity-0" : "opacity-100"
+        }`}
+      >
+        <NextUpScreen round={detail?.nextRound ?? null} />
+      </div>
 
       <NextUpTicker round={detail?.nextRound ?? null} />
     </div>

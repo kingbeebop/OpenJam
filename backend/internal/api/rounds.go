@@ -89,19 +89,19 @@ func (s *Server) fetchRounds(ctx context.Context, jamID string, status *models.R
 	return result, nil
 }
 
-func (s *Server) fetchCurrentAndNextRound(ctx context.Context, jamID string) (announced, current, next *models.Round, err error) {
+// fetchCurrentAndNextRound finds whatever's playing (if anything) and
+// "next" — the lowest-numbered upcoming round, which is always the one
+// shown for editing on Manage and on the visualizer's NEXT UP screen
+// whenever nothing is current.
+func (s *Server) fetchCurrentAndNextRound(ctx context.Context, jamID string) (current, next *models.Round, err error) {
 	rounds, err := s.fetchRounds(ctx, jamID, nil)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 
 	for i := range rounds {
 		round := rounds[i]
 		switch round.Status {
-		case models.RoundAnnounced:
-			if announced == nil {
-				announced = &round
-			}
 		case models.RoundCurrent:
 			if current == nil {
 				current = &round
@@ -113,7 +113,7 @@ func (s *Server) fetchCurrentAndNextRound(ctx context.Context, jamID string) (an
 			}
 		}
 	}
-	return announced, current, next, nil
+	return current, next, nil
 }
 
 // musicianSelfResponse figures out where a musician stands in the
@@ -129,7 +129,7 @@ func (s *Server) musicianSelfResponse(ctx context.Context, jam *models.Jam, musi
 
 	for i := range rounds {
 		round := rounds[i]
-		if round.Status != models.RoundAnnounced && round.Status != models.RoundCurrent {
+		if round.Status != models.RoundCurrent {
 			continue
 		}
 		for _, slot := range round.Slots {
@@ -219,58 +219,6 @@ func (s *Server) loadMusicianOptions(ctx context.Context, jamID string) ([]gener
 	return options, rows.Err()
 }
 
-func (s *Server) nextRoundNumber(ctx context.Context, jamID string) (int, error) {
-	var max *int
-	err := s.DB.QueryRow(ctx, `SELECT MAX(round_number) FROM rounds WHERE jam_id = $1`, jamID).Scan(&max)
-	if err != nil {
-		return 0, err
-	}
-	if max == nil {
-		return 1, nil
-	}
-	return *max + 1, nil
-}
-
-// insertRound creates a round row plus its slots (from a generator plan)
-// in one transaction, then returns the fully loaded round.
-func (s *Server) insertRound(ctx context.Context, jamID string, plan []generator.SlotPlan) (*models.Round, error) {
-	tx, err := s.DB.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-
-	roundNumber, err := s.nextRoundNumber(ctx, jamID)
-	if err != nil {
-		return nil, err
-	}
-
-	var roundID string
-	err = tx.QueryRow(ctx, `
-		INSERT INTO rounds (jam_id, round_number, status)
-		VALUES ($1, $2, 'upcoming')
-		RETURNING id
-	`, jamID, roundNumber).Scan(&roundID)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, slot := range plan {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO round_slots (round_id, instrument, slot_index, musician_id)
-			VALUES ($1, $2, $3, $4)
-		`, roundID, slot.Instrument, slot.SlotIndex, slot.MusicianID); err != nil {
-			return nil, err
-		}
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-
-	return s.loadRound(ctx, roundID)
-}
-
 func (s *Server) loadRound(ctx context.Context, roundID string) (*models.Round, error) {
 	var jamID string
 	if err := s.DB.QueryRow(ctx, `SELECT jam_id FROM rounds WHERE id = $1`, roundID).Scan(&jamID); err != nil {
@@ -288,63 +236,150 @@ func (s *Server) loadRound(ctx context.Context, roundID string) (*models.Round, 
 	return nil, pgx.ErrNoRows
 }
 
-func (s *Server) handleGenerateRound(w http.ResponseWriter, r *http.Request) {
+// insertSchedule creates a whole batch of rounds (round_number 1..N) plus
+// their slots in one transaction. Only ever called when the jam has no
+// rounds yet (guarded by the callers) — the schedule is built once, up
+// front, not round by round.
+func (s *Server) insertSchedule(ctx context.Context, jamID string, schedule [][]generator.SlotPlan) ([]models.Round, error) {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	for i, plan := range schedule {
+		roundNumber := i + 1
+		var roundID string
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO rounds (jam_id, round_number, status)
+			VALUES ($1, $2, 'upcoming')
+			RETURNING id
+		`, jamID, roundNumber).Scan(&roundID); err != nil {
+			return nil, err
+		}
+		for _, slot := range plan {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO round_slots (round_id, instrument, slot_index, musician_id)
+				VALUES ($1, $2, $3, $4)
+			`, roundID, slot.Instrument, slot.SlotIndex, slot.MusicianID); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return s.fetchRounds(ctx, jamID, nil)
+}
+
+type generateScheduleRequest struct {
+	NumRounds int `json:"numRounds"`
+}
+
+// resolveScheduleInputs loads requirements/musicians for building a
+// schedule, writing the appropriate error response itself (and
+// returning ok=false) if a schedule already exists or there's nothing
+// to build one from.
+func (s *Server) resolveScheduleInputs(w http.ResponseWriter, r *http.Request, jamID string) ([]generator.Requirement, []generator.MusicianOption, bool) {
+	ctx := r.Context()
+
+	existing, err := s.fetchRounds(ctx, jamID, nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to check for an existing schedule")
+		return nil, nil, false
+	}
+	if len(existing) > 0 {
+		writeError(w, http.StatusConflict, "a lineup schedule already exists for this jam")
+		return nil, nil, false
+	}
+
+	requirements, err := s.loadRequirementsForGenerator(ctx, jamID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load requirements")
+		return nil, nil, false
+	}
+	if len(requirements) == 0 {
+		writeError(w, http.StatusBadRequest, "set at least one role requirement before building a lineup")
+		return nil, nil, false
+	}
+
+	musicians, err := s.loadMusicianOptions(ctx, jamID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load roster")
+		return nil, nil, false
+	}
+
+	return requirements, musicians, true
+}
+
+func (s *Server) handleGenerateSchedule(w http.ResponseWriter, r *http.Request) {
 	jam := jamFromCtx(r)
 	ctx := r.Context()
 
-	requirements, err := s.loadRequirementsForGenerator(ctx, jam.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load requirements")
-		return
-	}
-	if len(requirements) == 0 {
-		writeError(w, http.StatusBadRequest, "set at least one role requirement before generating a round")
+	var req generateScheduleRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	musicians, err := s.loadMusicianOptions(ctx, jam.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load roster")
+	requirements, musicians, ok := s.resolveScheduleInputs(w, r, jam.ID)
+	if !ok {
 		return
+	}
+
+	numRounds := req.NumRounds
+	if numRounds <= 0 {
+		numRounds = generator.SuggestRoundCount(requirements, musicians)
 	}
 
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	plan := generator.Generate(requirements, musicians, rng)
+	schedule := generator.GenerateSchedule(requirements, musicians, numRounds, rng)
 
-	round, err := s.insertRound(ctx, jam.ID, plan)
+	rounds, err := s.insertSchedule(ctx, jam.ID, schedule)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create round")
+		writeError(w, http.StatusInternalServerError, "failed to create the schedule")
 		return
 	}
 
 	s.Broker.Publish(jam.ID)
-	writeJSON(w, http.StatusCreated, round)
+	writeJSON(w, http.StatusCreated, rounds)
 }
 
-func (s *Server) handleCreateManualRound(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateManualSchedule(w http.ResponseWriter, r *http.Request) {
 	jam := jamFromCtx(r)
 	ctx := r.Context()
 
-	requirements, err := s.loadRequirementsForGenerator(ctx, jam.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load requirements")
-		return
-	}
-	if len(requirements) == 0 {
-		writeError(w, http.StatusBadRequest, "set at least one role requirement before adding a round")
+	var req generateScheduleRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	plan := generator.Empty(requirements)
+	requirements, musicians, ok := s.resolveScheduleInputs(w, r, jam.ID)
+	if !ok {
+		return
+	}
 
-	round, err := s.insertRound(ctx, jam.ID, plan)
+	numRounds := req.NumRounds
+	if numRounds <= 0 {
+		numRounds = generator.SuggestRoundCount(requirements, musicians)
+	}
+
+	schedule := make([][]generator.SlotPlan, numRounds)
+	for i := range schedule {
+		schedule[i] = generator.Empty(requirements)
+	}
+
+	rounds, err := s.insertSchedule(ctx, jam.ID, schedule)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create round")
+		writeError(w, http.StatusInternalServerError, "failed to create the schedule")
 		return
 	}
 
 	s.Broker.Publish(jam.ID)
-	writeJSON(w, http.StatusCreated, round)
+	writeJSON(w, http.StatusCreated, rounds)
 }
 
 type updateSlotRequest struct {
@@ -389,104 +424,82 @@ func (s *Server) handleUpdateSlot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, round)
 }
 
-// handleAdvanceRound closes out whatever was playing and announces the
-// next one: the control panel's "Next round" action. The round doesn't
-// go fully "current" yet — that happens once the operator hits
-// "start"/"progress" (handleProgressRound), which is what flips the
-// visualizer from the full-screen lineup takeover to the normal view.
-func (s *Server) handleAdvanceRound(w http.ResponseWriter, r *http.Request) {
+// handleStartRound is Manage's "Start Round" button: it starts whichever
+// upcoming round is next in line (lowest round_number) — never an
+// arbitrary one, so rounds always play in schedule order. Fails if
+// another round is already current (End it first) or nothing's left to
+// start. On success, it also fires the "you're up next" push to
+// whoever's in the round after this one, since that round has now
+// become "next" on Manage/the visualizer.
+func (s *Server) handleStartRound(w http.ResponseWriter, r *http.Request) {
 	jam := jamFromCtx(r)
-	roundID := chi.URLParam(r, "roundID")
 	ctx := r.Context()
 
-	tx, err := s.DB.Begin(ctx)
+	rounds, err := s.fetchRounds(ctx, jam.ID, nil)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to advance round")
-		return
-	}
-	defer tx.Rollback(ctx)
-
-	if _, err := tx.Exec(ctx, `
-		UPDATE rounds SET status = 'played' WHERE jam_id = $1 AND status = 'current'
-	`, jam.ID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to advance round")
+		writeError(w, http.StatusInternalServerError, "failed to load rounds")
 		return
 	}
 
-	tag, err := tx.Exec(ctx, `
-		UPDATE rounds SET status = 'announced'
-		WHERE id = $1 AND jam_id = $2 AND status = 'upcoming'
-	`, roundID, jam.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to advance round")
-		return
+	var next, afterNext *models.Round
+	for i := range rounds {
+		switch rounds[i].Status {
+		case models.RoundCurrent:
+			writeError(w, http.StatusConflict, "a round is already current — end it before starting the next one")
+			return
+		case models.RoundUpcoming:
+			if next == nil || rounds[i].RoundNumber < next.RoundNumber {
+				afterNext = next
+				r := rounds[i]
+				next = &r
+			} else if afterNext == nil || rounds[i].RoundNumber < afterNext.RoundNumber {
+				r := rounds[i]
+				afterNext = &r
+			}
+		}
 	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "round not found or not upcoming")
+	if next == nil {
+		writeError(w, http.StatusNotFound, "no upcoming round to start")
 		return
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to advance round")
-		return
-	}
-
-	round, err := s.loadRound(ctx, roundID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load round")
-		return
-	}
-	s.Broker.Publish(jam.ID)
-	s.notifyMusiciansOfRound(context.WithoutCancel(ctx), round)
-	writeJSON(w, http.StatusOK, round)
-}
-
-// handleProgressRound flips an announced round to current — the
-// control panel's "Start" button, which also tells the visualizer to
-// drop the full-screen takeover and go back to its normal ambient view.
-func (s *Server) handleProgressRound(w http.ResponseWriter, r *http.Request) {
-	jam := jamFromCtx(r)
-	roundID := chi.URLParam(r, "roundID")
-	ctx := r.Context()
-
-	tag, err := s.DB.Exec(ctx, `
-		UPDATE rounds SET status = 'current', started_at = now()
-		WHERE id = $1 AND jam_id = $2 AND status = 'announced'
-	`, roundID, jam.ID)
-	if err != nil {
+	if _, err := s.DB.Exec(ctx, `
+		UPDATE rounds SET status = 'current', started_at = now() WHERE id = $1
+	`, next.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start round")
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "round not found or not announced")
-		return
-	}
 
-	round, err := s.loadRound(ctx, roundID)
+	round, err := s.loadRound(ctx, next.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load round")
 		return
 	}
 	s.Broker.Publish(jam.ID)
+	if afterNext != nil {
+		s.notifyMusiciansOfRound(context.WithoutCancel(ctx), afterNext)
+	}
 	writeJSON(w, http.StatusOK, round)
 }
 
-func (s *Server) handleDeleteRound(w http.ResponseWriter, r *http.Request) {
+// handleEndRound is Manage's "End Round" button: whatever's current
+// becomes played. The visualizer picks this up over SSE and fades into
+// its NEXT UP screen until the operator hits Start Round again.
+func (s *Server) handleEndRound(w http.ResponseWriter, r *http.Request) {
 	jam := jamFromCtx(r)
-	roundID := chi.URLParam(r, "roundID")
 
 	tag, err := s.DB.Exec(r.Context(), `
-		DELETE FROM rounds WHERE id = $1 AND jam_id = $2 AND status = 'upcoming'
-	`, roundID, jam.ID)
+		UPDATE rounds SET status = 'played' WHERE jam_id = $1 AND status = 'current'
+	`, jam.ID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete round")
+		writeError(w, http.StatusInternalServerError, "failed to end round")
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "round not found or not deletable (only upcoming rounds can be deleted)")
+		writeError(w, http.StatusNotFound, "no round is currently playing")
 		return
 	}
 
 	s.Broker.Publish(jam.ID)
-	writeJSON(w, http.StatusNoContent, nil)
+	writeJSON(w, http.StatusOK, map[string]bool{"ended": true})
 }

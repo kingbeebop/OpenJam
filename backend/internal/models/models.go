@@ -16,7 +16,11 @@ type Jam struct {
 	OwnerToken string    `json:"-"`
 	Status     JamStatus `json:"status"`
 	AutoAssign bool      `json:"autoAssign"`
-	CreatedAt  time.Time `json:"createdAt"`
+	// RoundDurationSeconds is optional — nil means no time limit.
+	// The frontend counts down from it once a round's startedAt is set,
+	// and keeps counting into negative numbers if a round runs long.
+	RoundDurationSeconds *int      `json:"roundDurationSeconds"`
+	CreatedAt            time.Time `json:"createdAt"`
 }
 
 type Instrument struct {
@@ -47,12 +51,8 @@ type RoundStatus string
 
 const (
 	RoundUpcoming RoundStatus = "upcoming"
-	// RoundAnnounced sits between upcoming and current: the control panel
-	// puts a round here to flash its lineup full-screen on the visualizer
-	// before the round actually goes live.
-	RoundAnnounced RoundStatus = "announced"
-	RoundCurrent   RoundStatus = "current"
-	RoundPlayed    RoundStatus = "played"
+	RoundCurrent  RoundStatus = "current"
+	RoundPlayed   RoundStatus = "played"
 )
 
 type RoundSlot struct {
@@ -76,13 +76,15 @@ type Round struct {
 
 // JamDetail is the full payload returned for a jam: roster, requirements,
 // and the current/next rounds, used by the public page, manage page, and
-// the visualizer.
+// the visualizer. NextRound is always "the lowest-numbered upcoming
+// round," regardless of whether one is current — that's what the
+// manage screen lets you edit ahead of time, and what the visualizer
+// shows on its NEXT UP screen whenever nothing is current.
 type JamDetail struct {
-	Jam            Jam               `json:"jam"`
-	Musicians      []Musician        `json:"musicians"`
-	Requirements   []RoleRequirement `json:"requirements"`
-	Instruments    []Instrument      `json:"instruments"`
-	AnnouncedRound *Round            `json:"announcedRound"`
-	CurrentRound   *Round            `json:"currentRound"`
-	NextRound      *Round            `json:"nextRound"`
+	Jam          Jam               `json:"jam"`
+	Musicians    []Musician        `json:"musicians"`
+	Requirements []RoleRequirement `json:"requirements"`
+	Instruments  []Instrument      `json:"instruments"`
+	CurrentRound *Round            `json:"currentRound"`
+	NextRound    *Round            `json:"nextRound"`
 }
