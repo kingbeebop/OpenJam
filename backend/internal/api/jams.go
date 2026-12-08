@@ -175,6 +175,8 @@ func (s *Server) handleStartJam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.bootstrapScheduleIfPossible(r.Context(), jam)
+
 	jam.OwnerToken = ""
 	s.Broker.Publish(jam.ID)
 	writeJSON(w, http.StatusOK, jam)

@@ -24,7 +24,7 @@ export default function StartJamPanel({
       const jam = await startJam(slug, autoAssign, ownerToken);
       onStarted(jam);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to start jam");
+      setError(err instanceof ApiError ? err.message : "Failed to create jam");
     } finally {
       setStarting(false);
     }
@@ -32,11 +32,12 @@ export default function StartJamPanel({
 
   return (
     <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6">
-      <h2 className="text-lg font-semibold text-amber-300">Ready to start?</h2>
+      <h2 className="text-lg font-semibold text-amber-300">Ready to create the jam?</h2>
       <p className="mt-1 text-sm text-zinc-300">
         While registration is open, people can keep signing up and you can keep tweaking round
-        requirements from the setup page. Starting the jam unlocks round control here — choose
-        how lineups get built:
+        requirements and limits above. Creating the jam locks in the roster so far, builds the
+        lineup right away (no separate step), and switches this page over to live round control.
+        Choose how lineups get built:
       </p>
 
       <div className="mt-4 space-y-2">
@@ -79,7 +80,7 @@ export default function StartJamPanel({
         disabled={starting}
         className="mt-4 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
       >
-        {starting ? "Starting..." : "Start the jam"}
+        {starting ? "Creating..." : "Create the jam"}
       </button>
     </div>
   );
