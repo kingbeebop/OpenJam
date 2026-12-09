@@ -78,11 +78,22 @@ export default function RoundLimitsEditor({
         <div className="mt-4 grid grid-cols-2 gap-3">
           <Label className="flex-col items-stretch gap-1.5 text-muted-foreground">
             Min members
-            <NumberField value={minMembers} onChange={setMinMembers} min={0} placeholder="none" />
+            <NumberField
+              value={minMembers}
+              onChange={setMinMembers}
+              min={0}
+              max={maxMembers.trim() ? Number(maxMembers) : undefined}
+              placeholder="none"
+            />
           </Label>
           <Label className="flex-col items-stretch gap-1.5 text-muted-foreground">
             Max members
-            <NumberField value={maxMembers} onChange={setMaxMembers} min={0} placeholder="none" />
+            <NumberField
+              value={maxMembers}
+              onChange={setMaxMembers}
+              min={minMembers.trim() ? Number(minMembers) : 0}
+              placeholder="none"
+            />
           </Label>
         </div>
 

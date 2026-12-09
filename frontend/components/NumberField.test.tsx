@@ -42,4 +42,30 @@ describe("NumberField", () => {
     expect(screen.getByLabelText("Increase")).not.toBeDisabled();
     expect(screen.getByLabelText("Decrease")).not.toBeDisabled();
   });
+
+  it("clamps a typed value that exceeds max", () => {
+    const onChange = vi.fn();
+    render(<NumberField value="5" onChange={onChange} max={10} />);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "15" } });
+    expect(onChange).toHaveBeenCalledWith("10");
+  });
+
+  it("clamps a typed value below min", () => {
+    const onChange = vi.fn();
+    render(<NumberField value="5" onChange={onChange} min={0} />);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "-3" } });
+    expect(onChange).toHaveBeenCalledWith("0");
+  });
+
+  it("lets an empty value through untouched", () => {
+    const onChange = vi.fn();
+    render(<NumberField value="5" onChange={onChange} min={1} max={10} />);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "" } });
+    expect(onChange).toHaveBeenCalledWith("");
+  });
+
+  it("hides the native number spinner", () => {
+    render(<NumberField value="5" onChange={vi.fn()} />);
+    expect(screen.getByRole("spinbutton").className).toContain("[appearance:textfield]");
+  });
 });

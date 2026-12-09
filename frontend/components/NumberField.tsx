@@ -13,9 +13,14 @@ import {
 // <input type="number"> — the browser's native up/down spinners are
 // tiny, inconsistent across browsers, and hard to hit on a phone,
 // which is exactly how this app's owner is using these fields most of
-// the time (live, mid-event). `value`/`onChange` stay string-based so
-// callers that treat an empty field as "no limit" (vs. always-numeric
-// fields like a role's min/max) both work without a separate variant.
+// the time (live, mid-event). The native spinner is suppressed (it'd
+// just duplicate the +/- buttons) and typed values are clamped the
+// same as stepper clicks, so min/max — including one field's bound
+// depending on a sibling field's current value, e.g. max can't go
+// below min — are enforced live, not just at save time. `value`/
+// `onChange` stay string-based so callers that treat an empty field as
+// "no limit" (vs. always-numeric fields like a role's min/max) both
+// work without a separate variant.
 export default function NumberField({
   value,
   onChange,
@@ -48,13 +53,31 @@ export default function NumberField({
     onChange(String(clamp(current + delta)));
   }
 
+  function handleTyped(raw: string) {
+    if (raw.trim() === "") {
+      onChange("");
+      return;
+    }
+    const n = Number(raw);
+    // Mid-edit states (a bare "-", a trailing decimal, ...) aren't a
+    // complete number yet — let them through as-is rather than
+    // fighting the cursor; clamping only kicks in once it parses.
+    onChange(Number.isNaN(n) ? raw : String(clamp(n)));
+  }
+
   const atMin = min !== undefined && value.trim() !== "" && Number(value) <= min;
   const atMax = max !== undefined && value.trim() !== "" && Number(value) >= max;
 
   return (
     <InputGroup className={className}>
       <InputGroupAddon>
-        <InputGroupButton type="button" onClick={() => nudge(-step)} disabled={atMin} aria-label="Decrease">
+        <InputGroupButton
+          type="button"
+          size="icon-xs"
+          onClick={() => nudge(-step)}
+          disabled={atMin}
+          aria-label="Decrease"
+        >
           <Minus />
         </InputGroupButton>
       </InputGroupAddon>
@@ -62,17 +85,23 @@ export default function NumberField({
         type="number"
         inputMode="numeric"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => handleTyped(e.target.value)}
         min={min}
         max={max}
         step={step}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        className="text-center"
+        className="text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <InputGroupAddon align="inline-end">
         {unit && <InputGroupText>{unit}</InputGroupText>}
-        <InputGroupButton type="button" onClick={() => nudge(step)} disabled={atMax} aria-label="Increase">
+        <InputGroupButton
+          type="button"
+          size="icon-xs"
+          onClick={() => nudge(step)}
+          disabled={atMax}
+          aria-label="Increase"
+        >
           <Plus />
         </InputGroupButton>
       </InputGroupAddon>

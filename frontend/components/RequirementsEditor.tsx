@@ -124,6 +124,7 @@ export default function RequirementsEditor({
                   value={row.minCount.toString()}
                   onChange={(v) => updateRow(i, { minCount: Number(v) || 0 })}
                   min={0}
+                  max={row.maxCount}
                   className="w-24"
                 />
               </Label>
@@ -132,7 +133,7 @@ export default function RequirementsEditor({
                 <NumberField
                   value={row.maxCount.toString()}
                   onChange={(v) => updateRow(i, { maxCount: Number(v) || 0 })}
-                  min={0}
+                  min={row.minCount}
                   className="w-24"
                 />
               </Label>
