@@ -44,6 +44,26 @@ export default function RoundLimitsEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Rather than blocking one field at the other's current value (which
+  // just makes the +/- buttons stop responding right when you'd expect
+  // them to keep going), changing one end of the band drags the other
+  // end along if it would otherwise become invalid — min and max stay
+  // coherent automatically instead of the user having to shuffle both
+  // fields by hand.
+  function handleMinChange(v: string) {
+    setMinMembers(v);
+    if (v.trim() && maxMembers.trim() && Number(v) > Number(maxMembers)) {
+      setMaxMembers(v);
+    }
+  }
+
+  function handleMaxChange(v: string) {
+    setMaxMembers(v);
+    if (v.trim() && minMembers.trim() && Number(v) < Number(minMembers)) {
+      setMinMembers(v);
+    }
+  }
+
   async function handleSave() {
     setSaving(true);
     setError(null);
@@ -78,22 +98,11 @@ export default function RoundLimitsEditor({
         <div className="mt-4 grid grid-cols-2 gap-3">
           <Label className="flex-col items-stretch gap-1.5 text-muted-foreground">
             Min members
-            <NumberField
-              value={minMembers}
-              onChange={setMinMembers}
-              min={0}
-              max={maxMembers.trim() ? Number(maxMembers) : undefined}
-              placeholder="none"
-            />
+            <NumberField value={minMembers} onChange={handleMinChange} min={0} placeholder="none" />
           </Label>
           <Label className="flex-col items-stretch gap-1.5 text-muted-foreground">
             Max members
-            <NumberField
-              value={maxMembers}
-              onChange={setMaxMembers}
-              min={minMembers.trim() ? Number(minMembers) : 0}
-              placeholder="none"
-            />
+            <NumberField value={maxMembers} onChange={handleMaxChange} min={0} placeholder="none" />
           </Label>
         </div>
 

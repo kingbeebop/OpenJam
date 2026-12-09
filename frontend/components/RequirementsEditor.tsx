@@ -40,8 +40,25 @@ export default function RequirementsEditor({
 
   const availableInstruments = instruments.filter((i) => !rows.some((r) => r.instrument === i.name));
 
+  // Rather than blocking one field at the other's current value (which
+  // just makes the +/- buttons stop responding right when you'd expect
+  // them to keep going), changing one end of the band drags the other
+  // end along if it would otherwise become invalid — min and max stay
+  // coherent automatically instead of the user having to shuffle both
+  // fields by hand.
   function updateRow(index: number, patch: Partial<Row>) {
-    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+    setRows((prev) =>
+      prev.map((row, i) => {
+        if (i !== index) return row;
+        const next = { ...row, ...patch };
+        if ("minCount" in patch && next.minCount > next.maxCount) {
+          next.maxCount = next.minCount;
+        } else if ("maxCount" in patch && next.maxCount < next.minCount) {
+          next.minCount = next.maxCount;
+        }
+        return next;
+      })
+    );
   }
 
   function addRow() {
@@ -124,7 +141,6 @@ export default function RequirementsEditor({
                   value={row.minCount.toString()}
                   onChange={(v) => updateRow(i, { minCount: Number(v) || 0 })}
                   min={0}
-                  max={row.maxCount}
                   className="w-24"
                 />
               </Label>
@@ -133,7 +149,7 @@ export default function RequirementsEditor({
                 <NumberField
                   value={row.maxCount.toString()}
                   onChange={(v) => updateRow(i, { maxCount: Number(v) || 0 })}
-                  min={row.minCount}
+                  min={0}
                   className="w-24"
                 />
               </Label>
