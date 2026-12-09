@@ -4,6 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createJam, ApiError } from "@/lib/api";
 import { setOwnerToken } from "@/lib/ownerToken";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function Home() {
   const router = useRouter();
@@ -32,41 +36,36 @@ export default function Home() {
       <div className="w-full max-w-md">
         <div className="mb-10 text-center">
           <h1 className="text-4xl font-bold tracking-tight">🎸 Open Jam</h1>
-          <p className="mt-3 text-zinc-400">
+          <p className="mt-3 text-muted-foreground">
             Start a jam, let folks sign up with their instruments, then generate
             fair rotating lineups round after round.
           </p>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6 shadow-xl"
-        >
-          <label htmlFor="jam-name" className="block text-sm font-medium text-zinc-300">
-            Jam name
-          </label>
-          <input
-            id="jam-name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Tuesday Night Jam"
-            className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-zinc-100 placeholder-zinc-500 outline-none focus:border-amber-500"
-            autoFocus
-          />
+        <Card>
+          <CardContent>
+            <form onSubmit={handleSubmit}>
+              <Label htmlFor="jam-name">Jam name</Label>
+              <Input
+                id="jam-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Tuesday Night Jam"
+                className="mt-2 h-11"
+                autoFocus
+              />
 
-          {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+              {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
 
-          <button
-            type="submit"
-            disabled={submitting || !name.trim()}
-            className="mt-5 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {submitting ? "Starting..." : "Start the jam"}
-          </button>
-        </form>
+              <Button type="submit" disabled={submitting || !name.trim()} className="mt-5 w-full" size="lg">
+                {submitting ? "Setting up..." : "Continue to setup →"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
 
-        <p className="mt-6 text-center text-sm text-zinc-500">
+        <p className="mt-6 text-center text-sm text-muted-foreground">
           You&apos;ll get a private manage link — keep it, it&apos;s the only way
           to control this jam.
         </p>

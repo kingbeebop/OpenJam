@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { ToastProvider } from "@/components/ToastProvider";
+import { Geist } from "next/font/google";
+import { cn } from "@/lib/utils";
+
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
   title: "Open Jam",
@@ -9,8 +13,12 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-zinc-950 text-zinc-100">
+    // This app is always dark — no light-mode toggle — so the `dark`
+    // class is applied unconditionally rather than left to a user
+    // preference, and the theme tokens in globals.css only really need
+    // to make sense for the `.dark` block.
+    <html lang="en" className={cn("dark h-full antialiased", "font-sans", geist.variable)}>
+      <body className="flex min-h-full flex-col">
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

@@ -24,7 +24,7 @@ export default function QrCode({ url, size = 180 }: { url: string; size?: number
     return (
       <div
         style={{ width: size, height: size }}
-        className="flex items-center justify-center rounded-lg bg-zinc-800 text-xs text-zinc-500"
+        className="flex items-center justify-center rounded-lg bg-muted text-xs text-muted-foreground"
       >
         Generating...
       </div>

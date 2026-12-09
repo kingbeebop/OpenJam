@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { updateRoundDuration, ApiError } from "@/lib/api";
 import { Jam } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import NumberField from "@/components/NumberField";
 
 // Optional per-jam round timer. Purely cosmetic: it drives the
 // countdown shown on Manage once a round starts, nothing ends
@@ -20,7 +25,9 @@ export default function RoundDurationEditor({
   onSaved: (jam: Jam) => void;
 }) {
   const [enabled, setEnabled] = useState(jam.roundDurationSeconds !== null);
-  const [minutes, setMinutes] = useState(jam.roundDurationSeconds ? Math.round(jam.roundDurationSeconds / 60) : 5);
+  const [minutes, setMinutes] = useState(
+    jam.roundDurationSeconds ? Math.round(jam.roundDurationSeconds / 60).toString() : "5"
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +35,7 @@ export default function RoundDurationEditor({
     setSaving(true);
     setError(null);
     try {
-      const updated = await updateRoundDuration(slug, enabled ? minutes * 60 : null, ownerToken);
+      const updated = await updateRoundDuration(slug, enabled ? Number(minutes) * 60 : null, ownerToken);
       onSaved(updated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save");
@@ -38,40 +45,32 @@ export default function RoundDurationEditor({
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-      <h2 className="text-lg font-semibold">Round time limit</h2>
-      <p className="mt-1 text-sm text-zinc-400">
-        Optional — shows a countdown on the manage screen once a round starts. It turns red and
-        counts into negative numbers if a round runs long; it&apos;s just a visual cue, nothing
-        ends automatically.
-      </p>
+    <Card>
+      <CardContent>
+        <h2 className="text-lg font-semibold">Round time limit</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Optional — shows a countdown on the manage screen once a round starts. It turns red and
+          counts into negative numbers if a round runs long; it&apos;s just a visual cue, nothing
+          ends automatically.
+        </p>
 
-      <label className="mt-4 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        Set a time limit
-      </label>
-      {enabled && (
-        <label className="mt-2 flex items-center gap-2 text-sm text-zinc-300">
-          Minutes per round
-          <input
-            type="number"
-            min={1}
-            value={minutes}
-            onChange={(e) => setMinutes(Number(e.target.value))}
-            className="w-20 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm outline-none focus:border-amber-500"
-          />
-        </label>
-      )}
+        <Label className="mt-4">
+          <Switch checked={enabled} onCheckedChange={setEnabled} />
+          Set a time limit
+        </Label>
+        {enabled && (
+          <Label className="mt-3 flex-col items-stretch gap-1.5 text-muted-foreground animate-in fade-in slide-in-from-top-1 duration-200">
+            Minutes per round
+            <NumberField value={minutes} onChange={setMinutes} min={1} unit="min" />
+          </Label>
+        )}
 
-      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+        {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
 
-      <button
-        onClick={handleSave}
-        disabled={saving}
-        className="mt-4 rounded-lg border border-zinc-700 px-4 py-1.5 text-sm text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
-      >
-        {saving ? "Saving..." : "Save"}
-      </button>
-    </div>
+        <Button variant="outline" onClick={handleSave} disabled={saving} className="mt-4">
+          {saving ? "Saving..." : "Save"}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
