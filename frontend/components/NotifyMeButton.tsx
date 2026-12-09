@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getVapidPublicKey, subscribePush, unsubscribePush, ApiError } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
+import { Button } from "@/components/ui/button";
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -95,23 +96,20 @@ export default function NotifyMeButton({ slug, musicianId }: { slug: string; mus
 
   if (status === "subscribed") {
     return (
-      <button
+      <Button
         onClick={handleDisable}
         disabled={working}
-        className="w-full rounded-lg border border-amber-500 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+        variant="outline"
+        className="w-full border-primary bg-primary/10 text-primary hover:bg-primary/20"
       >
         🔔 Notifications on — tap to turn off
-      </button>
+      </Button>
     );
   }
 
   return (
-    <button
-      onClick={handleEnable}
-      disabled={working}
-      className="w-full rounded-lg border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
-    >
+    <Button onClick={handleEnable} disabled={working} variant="outline" className="w-full">
       {working ? "Enabling..." : "🔔 Notify me when I'm up"}
-    </button>
+    </Button>
   );
 }

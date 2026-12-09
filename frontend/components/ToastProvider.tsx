@@ -19,9 +19,9 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const STYLES: Record<ToastKind, string> = {
-  success: "border-amber-500/50 bg-amber-500/15 text-amber-200",
-  error: "border-red-500/50 bg-red-500/15 text-red-200",
-  info: "border-zinc-600 bg-zinc-800 text-zinc-200",
+  success: "border-primary/50 bg-primary/15 text-primary",
+  error: "border-destructive/50 bg-destructive/15 text-destructive",
+  info: "border-border bg-card text-foreground",
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -49,7 +49,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto w-full max-w-sm rounded-lg border px-4 py-3 text-sm shadow-lg backdrop-blur ${STYLES[t.kind]}`}
+            className={`pointer-events-auto w-full max-w-sm rounded-xl border px-4 py-3 text-sm shadow-lg backdrop-blur ${STYLES[t.kind]}`}
           >
             {t.message}
           </div>

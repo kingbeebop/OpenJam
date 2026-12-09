@@ -4,6 +4,11 @@ import { useState } from "react";
 import { updateSlot, ApiError } from "@/lib/api";
 import { Musician, Round, RoundSlot } from "@/lib/types";
 import { properCase } from "@/lib/textCase";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+// Radix's Select reserves the empty string for "no value selected"
+// internally, so "unassigned" needs its own sentinel instead.
+const UNASSIGNED = "__unassigned__";
 
 export default function SlotPicker({
   slug,
@@ -25,8 +30,8 @@ export default function SlotPicker({
 
   const eligible = musicians.filter((m) => m.instruments.includes(slot.instrument));
 
-  async function handleChange(e: React.ChangeEvent<HTMLSelectElement>) {
-    const musicianId = e.target.value || null;
+  async function handleChange(value: string) {
+    const musicianId = value === UNASSIGNED ? null : value;
     setSaving(true);
     setError(null);
     try {
@@ -41,29 +46,29 @@ export default function SlotPicker({
 
   return (
     <div className="flex items-center gap-2">
-      <span className="w-24 shrink-0 text-xs font-medium uppercase tracking-wide text-zinc-500">
+      <span className="w-24 shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">
         {slot.instrument}
       </span>
-      <select
-        value={slot.musicianId ?? ""}
-        onChange={handleChange}
-        disabled={saving}
-        className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm outline-none focus:border-amber-500 disabled:opacity-50"
-      >
-        <option value="">— unassigned —</option>
-        {eligible.map((m) => (
-          <option key={m.id} value={m.id}>
-            {properCase(m.name)}
-          </option>
-        ))}
-        {/* If someone is assigned but no longer lists this instrument
-            (e.g. edited after the slot was filled), still show them so the
-            select doesn't silently drop their name. */}
-        {slot.musicianId && !eligible.some((m) => m.id === slot.musicianId) && slot.musicianName && (
-          <option value={slot.musicianId}>{properCase(slot.musicianName)} (no longer listed)</option>
-        )}
-      </select>
-      {error && <span className="text-xs text-red-400">{error}</span>}
+      <Select value={slot.musicianId ?? UNASSIGNED} onValueChange={handleChange} disabled={saving}>
+        <SelectTrigger className="flex-1">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={UNASSIGNED}>— unassigned —</SelectItem>
+          {eligible.map((m) => (
+            <SelectItem key={m.id} value={m.id}>
+              {properCase(m.name)}
+            </SelectItem>
+          ))}
+          {/* If someone is assigned but no longer lists this instrument
+              (e.g. edited after the slot was filled), still show them so
+              the select doesn't silently drop their name. */}
+          {slot.musicianId && !eligible.some((m) => m.id === slot.musicianId) && slot.musicianName && (
+            <SelectItem value={slot.musicianId}>{properCase(slot.musicianName)} (no longer listed)</SelectItem>
+          )}
+        </SelectContent>
+      </Select>
+      {error && <span className="text-xs text-destructive">{error}</span>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import RequirementsEditor from "@/components/RequirementsEditor";
 import RoundDurationEditor from "@/components/RoundDurationEditor";
 import RoundLimitsEditor from "@/components/RoundLimitsEditor";
 import StartJamPanel from "@/components/StartJamPanel";
+import PageLoading from "@/components/PageLoading";
 
 // A one-time "finish setting up" step shown right after creating a jam —
 // define what a round should look like, then optionally start right
@@ -19,7 +20,7 @@ import StartJamPanel from "@/components/StartJamPanel";
 // once up front. useSearchParams() needs a Suspense boundary.
 export default function SetupJamPage() {
   return (
-    <Suspense fallback={<div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>}>
+    <Suspense fallback={<PageLoading />}>
       <SetupJamContent />
     </Suspense>
   );
@@ -107,14 +108,14 @@ function SetupJamContent() {
   }
 
   if (!mounted || !ownerToken || !detail || detail.jam.status !== "registration") {
-    return <div className="flex flex-1 items-center justify-center text-zinc-500">Loading...</div>;
+    return <PageLoading />;
   }
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-12">
       <div className="mb-8 text-center">
         <h1 className="text-3xl font-bold">🎸 {detail.jam.name} is created!</h1>
-        <p className="mt-2 text-zinc-400">
+        <p className="mt-2 text-muted-foreground">
           Quick setup before people start showing up — define what a round looks like, then
           start the jam whenever you&apos;re ready. You can always change this later from Manage.
         </p>
@@ -135,7 +136,7 @@ function SetupJamContent() {
       </div>
 
       <p className="mt-6 text-center text-sm">
-        <Link href={`/jam/${slug}/manage`} className="text-zinc-400 hover:underline">
+        <Link href={`/jam/${slug}/manage`} className="text-muted-foreground hover:underline">
           Skip for now — go straight to Manage →
         </Link>
       </p>

@@ -28,7 +28,7 @@ export default function RoundTimer({ startedAt, durationSeconds }: { startedAt: 
 
   return (
     <p
-      className={`text-5xl font-extrabold tabular-nums ${over ? "text-red-500" : "text-amber-300"}`}
+      className={`text-5xl font-extrabold tabular-nums ${over ? "text-destructive" : "text-primary"}`}
       aria-live="polite"
     >
       {formatRemaining(remaining)}
