@@ -5,9 +5,9 @@ import { updateRoundDuration, ApiError } from "@/lib/api";
 import { Jam } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import NumberField from "@/components/NumberField";
 
 // Optional per-jam round timer. Purely cosmetic: it drives the
 // countdown shown on Manage once a round starts, nothing ends
@@ -25,7 +25,9 @@ export default function RoundDurationEditor({
   onSaved: (jam: Jam) => void;
 }) {
   const [enabled, setEnabled] = useState(jam.roundDurationSeconds !== null);
-  const [minutes, setMinutes] = useState(jam.roundDurationSeconds ? Math.round(jam.roundDurationSeconds / 60) : 5);
+  const [minutes, setMinutes] = useState(
+    jam.roundDurationSeconds ? Math.round(jam.roundDurationSeconds / 60).toString() : "5"
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +35,7 @@ export default function RoundDurationEditor({
     setSaving(true);
     setError(null);
     try {
-      const updated = await updateRoundDuration(slug, enabled ? minutes * 60 : null, ownerToken);
+      const updated = await updateRoundDuration(slug, enabled ? Number(minutes) * 60 : null, ownerToken);
       onSaved(updated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save");
@@ -57,15 +59,9 @@ export default function RoundDurationEditor({
           Set a time limit
         </Label>
         {enabled && (
-          <Label className="mt-3 text-muted-foreground">
+          <Label className="mt-3 flex-col items-stretch gap-1.5 text-muted-foreground animate-in fade-in slide-in-from-top-1 duration-200">
             Minutes per round
-            <Input
-              type="number"
-              min={1}
-              value={minutes}
-              onChange={(e) => setMinutes(Number(e.target.value))}
-              className="w-20"
-            />
+            <NumberField value={minutes} onChange={setMinutes} min={1} unit="min" />
           </Label>
         )}
 

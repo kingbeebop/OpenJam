@@ -7,7 +7,9 @@ import { Instrument, RoleRequirement } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import NumberField from "@/components/NumberField";
 
 type Row = { instrument: string; minCount: number; maxCount: number };
 
@@ -100,9 +102,9 @@ export default function RequirementsEditor({
 
         <div className="mt-4 space-y-2">
           {rows.map((row, i) => (
-            <div key={row.instrument} className="flex items-center gap-2">
+            <div key={row.instrument} className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 p-2">
               <Select value={row.instrument} onValueChange={(value) => updateRow(i, { instrument: value })}>
-                <SelectTrigger className="flex-1 capitalize">
+                <SelectTrigger className="min-w-32 flex-1 capitalize">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -116,26 +118,24 @@ export default function RequirementsEditor({
                   ))}
                 </SelectContent>
               </Select>
-              <label className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Label className="gap-1.5 text-xs text-muted-foreground">
                 min
-                <Input
-                  type="number"
+                <NumberField
+                  value={row.minCount.toString()}
+                  onChange={(v) => updateRow(i, { minCount: Number(v) || 0 })}
                   min={0}
-                  value={row.minCount}
-                  onChange={(e) => updateRow(i, { minCount: Number(e.target.value) })}
-                  className="w-16"
+                  className="w-24"
                 />
-              </label>
-              <label className="flex items-center gap-1 text-xs text-muted-foreground">
+              </Label>
+              <Label className="gap-1.5 text-xs text-muted-foreground">
                 max
-                <Input
-                  type="number"
+                <NumberField
+                  value={row.maxCount.toString()}
+                  onChange={(v) => updateRow(i, { maxCount: Number(v) || 0 })}
                   min={0}
-                  value={row.maxCount}
-                  onChange={(e) => updateRow(i, { maxCount: Number(e.target.value) })}
-                  className="w-16"
+                  className="w-24"
                 />
-              </label>
+              </Label>
               <Button type="button" variant="ghost" size="icon" onClick={() => removeRow(i)} aria-label="Remove role">
                 <X />
               </Button>

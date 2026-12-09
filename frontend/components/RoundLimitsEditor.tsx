@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import SegmentedControl from "@/components/SegmentedControl";
+import NumberField from "@/components/NumberField";
 
 type StopMode = "none" | "maxRounds" | "endTime";
 
@@ -74,28 +75,14 @@ export default function RoundLimitsEditor({
           way to cap how long the jam runs.
         </p>
 
-        <div className="mt-4 flex items-center gap-3">
-          <Label className="text-muted-foreground">
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Label className="flex-col items-stretch gap-1.5 text-muted-foreground">
             Min members
-            <Input
-              type="number"
-              min={0}
-              value={minMembers}
-              onChange={(e) => setMinMembers(e.target.value)}
-              placeholder="none"
-              className="w-20"
-            />
+            <NumberField value={minMembers} onChange={setMinMembers} min={0} placeholder="none" />
           </Label>
-          <Label className="text-muted-foreground">
+          <Label className="flex-col items-stretch gap-1.5 text-muted-foreground">
             Max members
-            <Input
-              type="number"
-              min={0}
-              value={maxMembers}
-              onChange={(e) => setMaxMembers(e.target.value)}
-              placeholder="none"
-              className="w-20"
-            />
+            <NumberField value={maxMembers} onChange={setMaxMembers} min={0} placeholder="none" />
           </Label>
         </div>
 
@@ -112,18 +99,9 @@ export default function RoundLimitsEditor({
         />
 
         {stopMode === "maxRounds" && (
-          <Label className="mt-3 animate-in fade-in slide-in-from-top-1 duration-200">
+          <Label className="mt-3 flex-col items-stretch gap-1.5 animate-in fade-in slide-in-from-top-1 duration-200">
             Stop after
-            <Input
-              type="number"
-              min={1}
-              value={maxRounds}
-              onChange={(e) => setMaxRounds(e.target.value)}
-              placeholder="e.g. 10"
-              className="w-24"
-              autoFocus
-            />
-            rounds
+            <NumberField value={maxRounds} onChange={setMaxRounds} min={1} unit="rounds" autoFocus />
           </Label>
         )}
         {stopMode === "endTime" && (
