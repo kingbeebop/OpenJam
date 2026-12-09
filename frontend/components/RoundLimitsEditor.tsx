@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import SegmentedControl from "@/components/SegmentedControl";
 
 type StopMode = "none" | "maxRounds" | "endTime";
 
@@ -100,41 +100,46 @@ export default function RoundLimitsEditor({
         </div>
 
         <p className="mt-5 text-sm font-medium">When should the jam stop?</p>
-        <RadioGroup value={stopMode} onValueChange={(v) => setStopMode(v as StopMode)} className="mt-2 gap-2">
-          <Label className="rounded-lg border border-input bg-card/60 p-3 font-normal">
-            <RadioGroupItem value="none" />
-            No limit — stop manually whenever
+        <SegmentedControl
+          className="mt-2"
+          value={stopMode}
+          onChange={setStopMode}
+          options={[
+            { value: "none", label: "No limit" },
+            { value: "maxRounds", label: "Max rounds" },
+            { value: "endTime", label: "End time" },
+          ]}
+        />
+
+        {stopMode === "maxRounds" && (
+          <Label className="mt-3 animate-in fade-in slide-in-from-top-1 duration-200">
+            Stop after
+            <Input
+              type="number"
+              min={1}
+              value={maxRounds}
+              onChange={(e) => setMaxRounds(e.target.value)}
+              placeholder="e.g. 10"
+              className="w-24"
+              autoFocus
+            />
+            rounds
           </Label>
-          <Label className="rounded-lg border border-input bg-card/60 p-3 font-normal">
-            <RadioGroupItem value="maxRounds" />
-            <span className="flex items-center gap-2">
-              Max rounds
-              <Input
-                type="number"
-                min={1}
-                value={maxRounds}
-                onChange={(e) => setMaxRounds(e.target.value)}
-                onFocus={() => setStopMode("maxRounds")}
-                placeholder="e.g. 10"
-                className="w-20"
-              />
-            </span>
+        )}
+        {stopMode === "endTime" && (
+          <Label className="mt-3 animate-in fade-in slide-in-from-top-1 duration-200">
+            Stop at
+            <Input
+              type="datetime-local"
+              value={endAt}
+              onChange={(e) => setEndAt(e.target.value)}
+              className="w-auto"
+              autoFocus
+            />
           </Label>
-          <Label className="rounded-lg border border-input bg-card/60 p-3 font-normal">
-            <RadioGroupItem value="endTime" />
-            <span className="flex items-center gap-2">
-              End time
-              <Input
-                type="datetime-local"
-                value={endAt}
-                onChange={(e) => setEndAt(e.target.value)}
-                onFocus={() => setStopMode("endTime")}
-                className="w-auto"
-              />
-            </span>
-          </Label>
-        </RadioGroup>
-        <p className="mt-2 text-xs text-muted-foreground">
+        )}
+
+        <p className="mt-3 text-xs text-muted-foreground">
           Starting a new round is blocked once the cap&apos;s reached (or would run past the end
           time) — it&apos;s a visual/operational stop, nothing deletes the schedule.
         </p>

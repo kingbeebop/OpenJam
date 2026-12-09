@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { QrCode as QrIcon, Play, Square, PartyPopper } from "lucide-react";
+import { QrCode as QrIcon, Play, Square, PartyPopper, Sparkles } from "lucide-react";
 import {
   getJam,
   listRounds,
@@ -312,6 +312,11 @@ function ManageJamContent() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button asChild>
+            <Link href={`/jam/${slug}/visualizer`}>
+              <Sparkles /> Visualizer
+            </Link>
+          </Button>
           <QrModal
             url={manageUrl}
             title="Manage from another phone"
