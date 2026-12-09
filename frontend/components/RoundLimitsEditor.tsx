@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { updateRoundLimits, ApiError } from "@/lib/api";
 import { Jam } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 type StopMode = "none" | "maxRounds" | "endTime";
 
@@ -61,97 +66,85 @@ export default function RoundLimitsEditor({
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-      <h2 className="text-lg font-semibold">Round limits</h2>
-      <p className="mt-1 text-sm text-zinc-400">
-        Optional — a headcount band for every round regardless of instrument mix, and an optional
-        way to cap how long the jam runs.
-      </p>
+    <Card>
+      <CardContent>
+        <h2 className="text-lg font-semibold">Round limits</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Optional — a headcount band for every round regardless of instrument mix, and an optional
+          way to cap how long the jam runs.
+        </p>
 
-      <div className="mt-4 flex items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-zinc-300">
-          Min members
-          <input
-            type="number"
-            min={0}
-            value={minMembers}
-            onChange={(e) => setMinMembers(e.target.value)}
-            placeholder="none"
-            className="w-20 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm outline-none focus:border-amber-500"
-          />
-        </label>
-        <label className="flex items-center gap-2 text-sm text-zinc-300">
-          Max members
-          <input
-            type="number"
-            min={0}
-            value={maxMembers}
-            onChange={(e) => setMaxMembers(e.target.value)}
-            placeholder="none"
-            className="w-20 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm outline-none focus:border-amber-500"
-          />
-        </label>
-      </div>
-
-      <p className="mt-5 text-sm font-medium text-zinc-300">When should the jam stop?</p>
-      <div className="mt-2 space-y-2">
-        <label className="flex items-center gap-3 rounded-lg border border-zinc-700 bg-zinc-950/60 p-3">
-          <input type="radio" name="stop-mode" checked={stopMode === "none"} onChange={() => setStopMode("none")} />
-          <span>No limit — stop manually whenever</span>
-        </label>
-        <label className="flex items-center gap-3 rounded-lg border border-zinc-700 bg-zinc-950/60 p-3">
-          <input
-            type="radio"
-            name="stop-mode"
-            checked={stopMode === "maxRounds"}
-            onChange={() => setStopMode("maxRounds")}
-          />
-          <span className="flex items-center gap-2">
-            Max rounds
-            <input
+        <div className="mt-4 flex items-center gap-3">
+          <Label className="text-muted-foreground">
+            Min members
+            <Input
               type="number"
-              min={1}
-              value={maxRounds}
-              onChange={(e) => setMaxRounds(e.target.value)}
-              onFocus={() => setStopMode("maxRounds")}
-              placeholder="e.g. 10"
-              className="w-20 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm outline-none focus:border-amber-500"
+              min={0}
+              value={minMembers}
+              onChange={(e) => setMinMembers(e.target.value)}
+              placeholder="none"
+              className="w-20"
             />
-          </span>
-        </label>
-        <label className="flex items-center gap-3 rounded-lg border border-zinc-700 bg-zinc-950/60 p-3">
-          <input
-            type="radio"
-            name="stop-mode"
-            checked={stopMode === "endTime"}
-            onChange={() => setStopMode("endTime")}
-          />
-          <span className="flex items-center gap-2">
-            End time
-            <input
-              type="datetime-local"
-              value={endAt}
-              onChange={(e) => setEndAt(e.target.value)}
-              onFocus={() => setStopMode("endTime")}
-              className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm outline-none focus:border-amber-500"
+          </Label>
+          <Label className="text-muted-foreground">
+            Max members
+            <Input
+              type="number"
+              min={0}
+              value={maxMembers}
+              onChange={(e) => setMaxMembers(e.target.value)}
+              placeholder="none"
+              className="w-20"
             />
-          </span>
-        </label>
-      </div>
-      <p className="mt-2 text-xs text-zinc-500">
-        Starting a new round is blocked once the cap&apos;s reached (or would run past the end
-        time) — it&apos;s a visual/operational stop, nothing deletes the schedule.
-      </p>
+          </Label>
+        </div>
 
-      {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+        <p className="mt-5 text-sm font-medium">When should the jam stop?</p>
+        <RadioGroup value={stopMode} onValueChange={(v) => setStopMode(v as StopMode)} className="mt-2 gap-2">
+          <Label className="rounded-lg border border-input bg-card/60 p-3 font-normal">
+            <RadioGroupItem value="none" />
+            No limit — stop manually whenever
+          </Label>
+          <Label className="rounded-lg border border-input bg-card/60 p-3 font-normal">
+            <RadioGroupItem value="maxRounds" />
+            <span className="flex items-center gap-2">
+              Max rounds
+              <Input
+                type="number"
+                min={1}
+                value={maxRounds}
+                onChange={(e) => setMaxRounds(e.target.value)}
+                onFocus={() => setStopMode("maxRounds")}
+                placeholder="e.g. 10"
+                className="w-20"
+              />
+            </span>
+          </Label>
+          <Label className="rounded-lg border border-input bg-card/60 p-3 font-normal">
+            <RadioGroupItem value="endTime" />
+            <span className="flex items-center gap-2">
+              End time
+              <Input
+                type="datetime-local"
+                value={endAt}
+                onChange={(e) => setEndAt(e.target.value)}
+                onFocus={() => setStopMode("endTime")}
+                className="w-auto"
+              />
+            </span>
+          </Label>
+        </RadioGroup>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Starting a new round is blocked once the cap&apos;s reached (or would run past the end
+          time) — it&apos;s a visual/operational stop, nothing deletes the schedule.
+        </p>
 
-      <button
-        onClick={handleSave}
-        disabled={saving}
-        className="mt-4 rounded-lg border border-zinc-700 px-4 py-1.5 text-sm text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
-      >
-        {saving ? "Saving..." : "Save"}
-      </button>
-    </div>
+        {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+
+        <Button variant="outline" onClick={handleSave} disabled={saving} className="mt-4">
+          {saving ? "Saving..." : "Save"}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

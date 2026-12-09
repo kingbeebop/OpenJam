@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { generateSchedule, createManualSchedule, ApiError } from "@/lib/api";
 import { Jam, Round } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 // Creating the jam normally builds its first lineup automatically, so
 // this only ever shows up as a fallback — a jam that somehow went
@@ -41,35 +45,32 @@ export default function GenerateLineupPanel({
   }
 
   return (
-    <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6">
-      <h2 className="text-lg font-semibold text-amber-300">No lineup yet</h2>
-      <p className="mt-1 text-sm text-zinc-300">
-        {jam.autoAssign
-          ? "This usually happens automatically when the jam is created — set at least one round requirement, then build it here."
-          : "This usually happens automatically when the jam is created. Build the (empty) round structure here, then assign musicians below."}
-      </p>
+    <Card className="border-primary/40 bg-primary/10">
+      <CardContent>
+        <h2 className="text-lg font-semibold text-primary">No lineup yet</h2>
+        <p className="mt-1 text-sm text-foreground/80">
+          {jam.autoAssign
+            ? "This usually happens automatically when the jam is created — set at least one round requirement, then build it here."
+            : "This usually happens automatically when the jam is created. Build the (empty) round structure here, then assign musicians below."}
+        </p>
 
-      <label className="mt-4 block text-sm text-zinc-300">
-        Number of rounds
-        <input
-          type="number"
-          min={1}
-          value={numRounds}
-          onChange={(e) => setNumRounds(e.target.value)}
-          placeholder="Leave blank for a suggested number"
-          className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-amber-500"
-        />
-      </label>
+        <Label className="mt-4 flex-col items-stretch">
+          Number of rounds
+          <Input
+            type="number"
+            min={1}
+            value={numRounds}
+            onChange={(e) => setNumRounds(e.target.value)}
+            placeholder="Leave blank for a suggested number"
+          />
+        </Label>
 
-      {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+        {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
 
-      <button
-        onClick={handleCreate}
-        disabled={busy}
-        className="mt-4 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-      >
-        {busy ? "Building..." : jam.autoAssign ? "Generate lineup" : "Create lineup"}
-      </button>
-    </div>
+        <Button onClick={handleCreate} disabled={busy} className="mt-4">
+          {busy ? "Building..." : jam.autoAssign ? "Generate lineup" : "Create lineup"}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

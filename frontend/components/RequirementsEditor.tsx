@@ -1,8 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { X } from "lucide-react";
 import { addInstrument, updateRequirements, ApiError } from "@/lib/api";
 import { Instrument, RoleRequirement } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type Row = { instrument: string; minCount: number; maxCount: number };
 
@@ -85,101 +90,87 @@ export default function RequirementsEditor({
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-      <h2 className="text-lg font-semibold">Round requirements</h2>
-      <p className="mt-1 text-sm text-zinc-400">
-        For every round, how many of each instrument should be on stage? e.g. 1 drummer, 0–2
-        guitarists, 1 bassist.
-      </p>
+    <Card>
+      <CardContent>
+        <h2 className="text-lg font-semibold">Round requirements</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          For every round, how many of each instrument should be on stage? e.g. 1 drummer, 0–2
+          guitarists, 1 bassist.
+        </p>
 
-      <div className="mt-4 space-y-2">
-        {rows.map((row, i) => (
-          <div key={row.instrument} className="flex items-center gap-2">
-            <select
-              value={row.instrument}
-              onChange={(e) => updateRow(i, { instrument: e.target.value })}
-              className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm capitalize outline-none focus:border-amber-500"
-            >
-              <option value={row.instrument}>{row.instrument}</option>
-              {availableInstruments.map((inst) => (
-                <option key={inst.id} value={inst.name}>
-                  {inst.name}
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1 text-xs text-zinc-400">
-              min
-              <input
-                type="number"
-                min={0}
-                value={row.minCount}
-                onChange={(e) => updateRow(i, { minCount: Number(e.target.value) })}
-                className="w-16 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-2 text-sm outline-none focus:border-amber-500"
-              />
-            </label>
-            <label className="flex items-center gap-1 text-xs text-zinc-400">
-              max
-              <input
-                type="number"
-                min={0}
-                value={row.maxCount}
-                onChange={(e) => updateRow(i, { maxCount: Number(e.target.value) })}
-                className="w-16 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-2 text-sm outline-none focus:border-amber-500"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => removeRow(i)}
-              className="rounded-lg border border-zinc-700 px-2 py-2 text-xs text-zinc-400 hover:border-red-500 hover:text-red-400"
-            >
-              Remove
-            </button>
-          </div>
-        ))}
-        {rows.length === 0 && (
-          <p className="text-sm text-zinc-500">No roles configured yet — add one below.</p>
-        )}
-      </div>
+        <div className="mt-4 space-y-2">
+          {rows.map((row, i) => (
+            <div key={row.instrument} className="flex items-center gap-2">
+              <Select value={row.instrument} onValueChange={(value) => updateRow(i, { instrument: value })}>
+                <SelectTrigger className="flex-1 capitalize">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={row.instrument} className="capitalize">
+                    {row.instrument}
+                  </SelectItem>
+                  {availableInstruments.map((inst) => (
+                    <SelectItem key={inst.id} value={inst.name} className="capitalize">
+                      {inst.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                min
+                <Input
+                  type="number"
+                  min={0}
+                  value={row.minCount}
+                  onChange={(e) => updateRow(i, { minCount: Number(e.target.value) })}
+                  className="w-16"
+                />
+              </label>
+              <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                max
+                <Input
+                  type="number"
+                  min={0}
+                  value={row.maxCount}
+                  onChange={(e) => updateRow(i, { maxCount: Number(e.target.value) })}
+                  className="w-16"
+                />
+              </label>
+              <Button type="button" variant="ghost" size="icon" onClick={() => removeRow(i)} aria-label="Remove role">
+                <X />
+              </Button>
+            </div>
+          ))}
+          {rows.length === 0 && (
+            <p className="text-sm text-muted-foreground">No roles configured yet — add one below.</p>
+          )}
+        </div>
 
-      <div className="mt-4 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={addRow}
-          disabled={availableInstruments.length === 0}
-          className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
-        >
-          + Add role
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-        >
-          {saving ? "Saving..." : "Save requirements"}
-        </button>
-      </div>
+        <div className="mt-4 flex items-center gap-3">
+          <Button type="button" variant="outline" onClick={addRow} disabled={availableInstruments.length === 0}>
+            + Add role
+          </Button>
+          <Button type="button" onClick={handleSave} disabled={saving}>
+            {saving ? "Saving..." : "Save requirements"}
+          </Button>
+        </div>
 
-      {/* Define a role for an instrument no one's picked during signup
-          yet — adds it to the jam's catalog so it shows up for everyone. */}
-      <div className="mt-3 flex gap-2">
-        <input
-          value={newInstrument}
-          onChange={(e) => setNewInstrument(e.target.value)}
-          placeholder="Need a role for an instrument not listed? Add it..."
-          className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm placeholder-zinc-500 outline-none focus:border-amber-500"
-        />
-        <button
-          type="button"
-          onClick={handleAddInstrument}
-          disabled={addingInstrument || !newInstrument.trim()}
-          className="rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
-        >
-          {addingInstrument ? "Adding..." : "Add instrument"}
-        </button>
-      </div>
+        {/* Define a role for an instrument no one's picked during signup
+            yet — adds it to the jam's catalog so it shows up for everyone. */}
+        <div className="mt-3 flex gap-2">
+          <Input
+            value={newInstrument}
+            onChange={(e) => setNewInstrument(e.target.value)}
+            placeholder="Need a role for an instrument not listed? Add it..."
+            className="flex-1"
+          />
+          <Button type="button" variant="outline" onClick={handleAddInstrument} disabled={addingInstrument || !newInstrument.trim()}>
+            {addingInstrument ? "Adding..." : "Add instrument"}
+          </Button>
+        </div>
 
-      {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
-    </div>
+        {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+      </CardContent>
+    </Card>
   );
 }

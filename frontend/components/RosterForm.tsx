@@ -5,6 +5,10 @@ import { addMusician, ApiError } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { Instrument, Musician } from "@/lib/types";
 import InstrumentPicker from "@/components/InstrumentPicker";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function RosterForm({
   slug,
@@ -66,39 +70,39 @@ export default function RosterForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-      <h2 className="text-lg font-semibold">{heading}</h2>
+    <Card>
+      <CardContent>
+        <form onSubmit={handleSubmit}>
+          <h2 className="text-lg font-semibold">{heading}</h2>
 
-      <label htmlFor="musician-name" className="mt-4 block text-sm font-medium text-zinc-300">
-        Your name
-      </label>
-      <input
-        id="musician-name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Jamie"
-        className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-4 py-2.5 placeholder-zinc-500 outline-none focus:border-amber-500"
-      />
+          <Label htmlFor="musician-name" className="mt-4">
+            Your name
+          </Label>
+          <Input
+            id="musician-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Jamie"
+            className="mt-1.5 h-11"
+          />
 
-      <p className="mt-4 text-sm font-medium text-zinc-300">What do you play?</p>
-      <div className="mt-1.5">
-        <InstrumentPicker
-          slug={slug}
-          instruments={instruments}
-          selected={selected}
-          onChange={setSelected}
-          onInstrumentAdded={onInstrumentAdded}
-          musicians={musicians}
-        />
-      </div>
+          <p className="mt-4 text-sm font-medium">What do you play?</p>
+          <div className="mt-1.5">
+            <InstrumentPicker
+              slug={slug}
+              instruments={instruments}
+              selected={selected}
+              onChange={setSelected}
+              onInstrumentAdded={onInstrumentAdded}
+              musicians={musicians}
+            />
+          </div>
 
-      <button
-        type="submit"
-        disabled={submitting}
-        className="mt-5 w-full rounded-lg bg-amber-500 px-4 py-2.5 font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {submitting ? submittingLabel : submitLabel}
-      </button>
-    </form>
+          <Button type="submit" disabled={submitting} className="mt-5 w-full" size="lg">
+            {submitting ? submittingLabel : submitLabel}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }

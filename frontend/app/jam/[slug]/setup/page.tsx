@@ -115,7 +115,7 @@ function SetupJamContent() {
     <div className="mx-auto w-full max-w-2xl px-6 py-12">
       <div className="mb-8 text-center">
         <h1 className="text-3xl font-bold">🎸 {detail.jam.name} is created!</h1>
-        <p className="mt-2 text-zinc-400">
+        <p className="mt-2 text-muted-foreground">
           Quick setup before people start showing up — define what a round looks like, then
           start the jam whenever you&apos;re ready. You can always change this later from Manage.
         </p>
@@ -136,7 +136,7 @@ function SetupJamContent() {
       </div>
 
       <p className="mt-6 text-center text-sm">
-        <Link href={`/jam/${slug}/manage`} className="text-zinc-400 hover:underline">
+        <Link href={`/jam/${slug}/manage`} className="text-muted-foreground hover:underline">
           Skip for now — go straight to Manage →
         </Link>
       </p>

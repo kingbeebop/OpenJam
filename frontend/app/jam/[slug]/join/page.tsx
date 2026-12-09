@@ -48,7 +48,7 @@ export default function JoinJamPage() {
   }
 
   if (error) {
-    return <div className="flex flex-1 items-center justify-center text-red-400">{error}</div>;
+    return <div className="flex flex-1 items-center justify-center text-destructive">{error}</div>;
   }
   if (!detail) {
     return <PageLoading />;

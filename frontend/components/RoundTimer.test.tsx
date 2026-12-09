@@ -36,12 +36,12 @@ describe("RoundTimer", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(screen.getByText("0:05")).toBeInTheDocument();
-    expect(screen.getByText("0:05")).toHaveClass("text-amber-300");
+    expect(screen.getByText("0:05")).toHaveClass("text-primary");
 
     act(() => {
       vi.advanceTimersByTime(10000);
     });
     expect(screen.getByText("-0:05")).toBeInTheDocument();
-    expect(screen.getByText("-0:05")).toHaveClass("text-red-500");
+    expect(screen.getByText("-0:05")).toHaveClass("text-destructive");
   });
 });

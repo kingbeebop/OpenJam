@@ -102,7 +102,7 @@ export default function InstrumentPicker({
           setOpen(true);
           inputRef.current?.focus();
         }}
-        className="flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 focus-within:border-amber-500"
+        className="flex flex-wrap items-center gap-1.5 rounded-lg border border-input bg-input/30 px-2 py-1.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
       >
         {selected.map((name) => (
           <span
@@ -112,10 +112,10 @@ export default function InstrumentPicker({
               remove(name);
             }}
             title="Click to remove"
-            className="flex cursor-pointer items-center gap-1 rounded-full border border-amber-500 bg-amber-500/20 px-2.5 py-1 text-xs capitalize text-amber-300 hover:bg-amber-500/30"
+            className="flex cursor-pointer items-center gap-1 rounded-full border border-primary/50 bg-primary/15 px-2.5 py-1 text-xs capitalize text-primary hover:bg-primary/25"
           >
             {name}
-            <span className="text-amber-400">×</span>
+            <span className="text-primary/70">×</span>
           </span>
         ))}
         <input
@@ -128,12 +128,12 @@ export default function InstrumentPicker({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={selected.length === 0 ? "Click to pick instruments..." : "Add more..."}
-          className="min-w-[6rem] flex-1 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 outline-none"
+          className="min-w-[6rem] flex-1 bg-transparent text-sm text-foreground placeholder-muted-foreground outline-none"
         />
       </div>
 
       {open && (
-        <div className="relative z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 py-1 shadow-xl">
+        <div className="relative z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-border bg-popover py-1 shadow-xl">
           {filtered.map((inst) => {
             const isSelected = selected.includes(inst.name);
             return (
@@ -141,8 +141,8 @@ export default function InstrumentPicker({
                 type="button"
                 key={inst.id}
                 onClick={() => toggle(inst.name)}
-                className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-sm capitalize hover:bg-zinc-800 ${
-                  isSelected ? "text-amber-300" : "text-zinc-200"
+                className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-sm capitalize hover:bg-accent ${
+                  isSelected ? "text-primary" : "text-foreground"
                 }`}
               >
                 {inst.name}
@@ -151,14 +151,14 @@ export default function InstrumentPicker({
             );
           })}
           {filtered.length === 0 && !showAddNew && (
-            <div className="px-3 py-2 text-sm text-zinc-500">No matches</div>
+            <div className="px-3 py-2 text-sm text-muted-foreground">No matches</div>
           )}
           {showAddNew && (
             <button
               type="button"
               onClick={handleAddNew}
               disabled={adding}
-              className="flex w-full items-center gap-1 border-t border-zinc-800 px-3 py-2 text-left text-sm text-amber-400 hover:bg-zinc-800 disabled:opacity-50"
+              className="flex w-full items-center gap-1 border-t border-border px-3 py-2 text-left text-sm text-primary hover:bg-accent disabled:opacity-50"
             >
               {adding ? "Adding..." : `+ Add "${query.trim()}"`}
             </button>

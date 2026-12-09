@@ -12,6 +12,8 @@ import RosterForm from "@/components/RosterForm";
 import QrModal from "@/components/QrModal";
 import PageLoading from "@/components/PageLoading";
 import StatusBadge from "@/components/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 
 export default function PublicJamPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -58,7 +60,7 @@ export default function PublicJamPage() {
   }
 
   if (error) {
-    return <div className="flex flex-1 items-center justify-center text-red-400">{error}</div>;
+    return <div className="flex flex-1 items-center justify-center text-destructive">{error}</div>;
   }
   if (!detail) {
     return <PageLoading />;
@@ -76,11 +78,11 @@ export default function PublicJamPage() {
           </div>
         </div>
         <div className="flex flex-col items-end gap-2 text-sm">
-          <Link href={`/jam/${slug}/visualizer`} className="text-amber-400 hover:underline">
+          <Link href={`/jam/${slug}/visualizer`} className="text-primary hover:underline">
             Visualizer →
           </Link>
           {hasOwnerToken && (
-            <Link href={`/jam/${slug}/manage`} className="text-zinc-400 hover:underline">
+            <Link href={`/jam/${slug}/manage`} className="text-muted-foreground hover:underline">
               Manage this jam →
             </Link>
           )}
@@ -88,35 +90,38 @@ export default function PublicJamPage() {
       </div>
 
       {detail.currentRound && (
-        <div className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">Now playing</p>
-          <p className="mt-1 text-lg capitalize">{lineupLine(detail.currentRound)}</p>
-        </div>
+        <Card className="mb-6 border-primary/40 bg-primary/10">
+          <CardContent>
+            <p className="text-xs font-semibold tracking-wide text-primary uppercase">Now playing</p>
+            <p className="mt-1 text-lg capitalize">{lineupLine(detail.currentRound)}</p>
+          </CardContent>
+        </Card>
       )}
 
-      <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-        <div>
-          <p className="font-semibold">Sign up on your phone</p>
-          <p className="mt-1 text-sm text-zinc-400">
-            Or use the form below to add yourself (or someone else) on this device.
-          </p>
-        </div>
-        <QrModal
-          url={joinUrl}
-          title="Scan to sign up"
-          description="Point your phone's camera at this, or just fill in the form below."
-          triggerLabel="📱 Show QR"
-          triggerClassName="shrink-0 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400"
-        >
-          <RosterForm
-            slug={slug}
-            instruments={detail.instruments}
-            musicians={detail.musicians}
-            onAdded={handleAdded}
-            onInstrumentAdded={handleInstrumentAdded}
-          />
-        </QrModal>
-      </div>
+      <Card className="mb-6">
+        <CardContent className="flex items-center justify-between gap-4">
+          <div>
+            <p className="font-semibold">Sign up on your phone</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Or use the form below to add yourself (or someone else) on this device.
+            </p>
+          </div>
+          <QrModal
+            url={joinUrl}
+            title="Scan to sign up"
+            description="Point your phone's camera at this, or just fill in the form below."
+            trigger={<Button className="shrink-0">📱 Show QR</Button>}
+          >
+            <RosterForm
+              slug={slug}
+              instruments={detail.instruments}
+              musicians={detail.musicians}
+              onAdded={handleAdded}
+              onInstrumentAdded={handleInstrumentAdded}
+            />
+          </QrModal>
+        </CardContent>
+      </Card>
 
       <RosterForm
         slug={slug}
@@ -128,19 +133,21 @@ export default function PublicJamPage() {
 
       <div className="mt-8">
         <h2 className="text-lg font-semibold">
-          Who&apos;s signed up <span className="text-zinc-500">({detail.musicians.length})</span>
+          Who&apos;s signed up <span className="text-muted-foreground">({detail.musicians.length})</span>
         </h2>
-        <ul className="mt-3 divide-y divide-zinc-800 rounded-xl border border-zinc-800">
-          {detail.musicians.length === 0 && (
-            <li className="px-4 py-3 text-sm text-zinc-500">No one yet — be the first!</li>
-          )}
-          {detail.musicians.map((m) => (
-            <li key={m.id} className="flex items-center justify-between px-4 py-3">
-              <span className="font-medium">{properCase(m.name)}</span>
-              <span className="text-sm text-zinc-400 capitalize">{m.instruments.join(", ")}</span>
-            </li>
-          ))}
-        </ul>
+        <Card className="mt-3 gap-0 py-0">
+          <ul className="divide-y divide-border">
+            {detail.musicians.length === 0 && (
+              <li className="px-4 py-3 text-sm text-muted-foreground">No one yet — be the first!</li>
+            )}
+            {detail.musicians.map((m) => (
+              <li key={m.id} className="flex items-center justify-between px-4 py-3">
+                <span className="font-medium">{properCase(m.name)}</span>
+                <span className="text-sm text-muted-foreground capitalize">{m.instruments.join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
 
       {/* A fixed round count means the whole night's plan is known up
@@ -148,21 +155,25 @@ export default function PublicJamPage() {
       {detail.jam.maxRounds !== null && rounds.length > 0 && (
         <div className="mt-8">
           <h2 className="text-lg font-semibold">
-            Tonight&apos;s lineup <span className="text-zinc-500">({rounds.length} rounds)</span>
+            Tonight&apos;s lineup <span className="text-muted-foreground">({rounds.length} rounds)</span>
           </h2>
-          <ul className="mt-3 divide-y divide-zinc-800 rounded-xl border border-zinc-800">
-            {rounds.map((round) => (
-              <li
-                key={round.id}
-                className={`flex items-center justify-between gap-4 px-4 py-3 ${
-                  round.status === "played" ? "opacity-50" : ""
-                }`}
-              >
-                <span className="shrink-0 text-sm font-semibold text-zinc-400">Round {round.roundNumber}</span>
-                <span className="text-right text-sm capitalize text-zinc-300">{lineupLine(round)}</span>
-              </li>
-            ))}
-          </ul>
+          <Card className="mt-3 gap-0 py-0">
+            <ul className="divide-y divide-border">
+              {rounds.map((round) => (
+                <li
+                  key={round.id}
+                  className={`flex items-center justify-between gap-4 px-4 py-3 ${
+                    round.status === "played" ? "opacity-50" : ""
+                  }`}
+                >
+                  <span className="shrink-0 text-sm font-semibold text-muted-foreground">
+                    Round {round.roundNumber}
+                  </span>
+                  <span className="text-right text-sm text-foreground/80 capitalize">{lineupLine(round)}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
         </div>
       )}
     </div>
