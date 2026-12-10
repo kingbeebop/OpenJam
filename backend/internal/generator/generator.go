@@ -39,6 +39,47 @@ type Options struct {
 	MaxMembers *int
 }
 
+// DefaultMinBandSize is the "quartet" floor flex-fill tries to reach
+// when the owner hasn't set their own MinMembers — enough that a jam
+// with sparse or zero role requirements still produces a reasonable
+// lineup instead of an (almost) empty round, with no setup required
+// from a non-technical organizer.
+const DefaultMinBandSize = 4
+
+// FlexInstrument is the sentinel Instrument value for a "flex" slot: a
+// seat not tied to any specific role requirement, filled (or left
+// open) from whoever's left in the pool once every requirement's own
+// picks are settled. Catalog instrument names are always non-empty
+// (cleanInstruments/handleUpdateRequirements both enforce this), so ""
+// can never collide with a real one.
+const FlexInstrument = ""
+
+// resolveFlexFloor decides the total headcount flex-fill tries to top
+// a round up to, on top of (never instead of) the structured
+// per-instrument requirement slots. Defaults to DefaultMinBandSize
+// unless the owner has set their own MinMembers, which always wins
+// outright; MaxMembers (whether or not MinMembers is also set) still
+// caps it as a ceiling, same as everywhere else headcount is bounded.
+func resolveFlexFloor(opts Options) int {
+	floor := DefaultMinBandSize
+	if opts.MinMembers != nil {
+		floor = *opts.MinMembers
+	}
+	if opts.MaxMembers != nil && floor > *opts.MaxMembers {
+		floor = *opts.MaxMembers
+	}
+	return floor
+}
+
+// rankByFairness shuffles then stable-sorts by play count — the same
+// least-played-first tie-break every per-requirement candidate pool
+// already uses, factored out so flex-fill can reuse it verbatim.
+func rankByFairness(candidates []MusicianOption, rng *rand.Rand) []MusicianOption {
+	rng.Shuffle(len(candidates), func(a, b int) { candidates[a], candidates[b] = candidates[b], candidates[a] })
+	sort.SliceStable(candidates, func(a, b int) bool { return candidates[a].PlayCount < candidates[b].PlayCount })
+	return candidates
+}
+
 func instrumentSet(instruments []string) map[string]bool {
 	set := make(map[string]bool, len(instruments))
 	for _, i := range instruments {
@@ -74,11 +115,7 @@ func Generate(requirements []Requirement, musicians []MusicianOption, opts Optio
 			}
 		}
 
-		// Shuffle first so equal-play-count candidates tie-break randomly,
-		// then stable-sort by play count so the least-played rise to the top.
-		rng.Shuffle(len(candidates), func(a, b int) { candidates[a], candidates[b] = candidates[b], candidates[a] })
-		sort.SliceStable(candidates, func(a, b int) bool { return candidates[a].PlayCount < candidates[b].PlayCount })
-		pools[i] = candidates
+		pools[i] = rankByFairness(candidates, rng)
 
 		target := req.MinCount
 		if span := req.MaxCount - req.MinCount; span > 0 {
@@ -102,6 +139,32 @@ func Generate(requirements []Requirement, musicians []MusicianOption, opts Optio
 			sp := SlotPlan{Instrument: req.Instrument, SlotIndex: slotIndex}
 			if slotIndex < len(chosen[i]) {
 				id := chosen[i][slotIndex].ID
+				sp.MusicianID = &id
+			}
+			plan = append(plan, sp)
+		}
+	}
+
+	// Flex-fill: top the round up toward resolveFlexFloor's target
+	// using whoever's left in the whole pool, not tied to any
+	// instrument — this is what makes a jam with sparse or zero role
+	// requirements still produce a reasonable lineup. Mirrors how
+	// structured slots already work: always create the placeholder
+	// rows up to the target, fill as many as the remaining pool
+	// allows, leave the rest open rather than erroring or shrinking.
+	flexSlotsNeeded := resolveFlexFloor(opts) - len(plan)
+	if flexSlotsNeeded > 0 {
+		remaining := make([]MusicianOption, 0)
+		for _, m := range musicians {
+			if !used[m.ID] {
+				remaining = append(remaining, m)
+			}
+		}
+		remaining = rankByFairness(remaining, rng)
+		for i := 0; i < flexSlotsNeeded; i++ {
+			sp := SlotPlan{Instrument: FlexInstrument, SlotIndex: i}
+			if i < len(remaining) {
+				id := remaining[i].ID
 				sp.MusicianID = &id
 			}
 			plan = append(plan, sp)
@@ -179,14 +242,24 @@ func balanceHeadcount(reqs []Requirement, chosen, pools [][]MusicianOption, used
 }
 
 // Empty builds the same slot shape as Generate but leaves every slot
-// unfilled, for the owner to assign by hand ("manual round").
-func Empty(requirements []Requirement) []SlotPlan {
+// unfilled, for the owner to assign by hand ("manual round"). Like
+// Generate, it tops the round up with unfilled flex placeholders when
+// the structured requirements fall short of resolveFlexFloor's
+// target, so a manual round with sparse or zero requirements still
+// gives the owner visible open seats to assign into instead of nothing.
+func Empty(requirements []Requirement, opts Options) []SlotPlan {
 	plan := make([]SlotPlan, 0)
 	for _, req := range requirements {
 		for slotIndex := 0; slotIndex < req.MaxCount; slotIndex++ {
 			plan = append(plan, SlotPlan{Instrument: req.Instrument, SlotIndex: slotIndex})
 		}
 	}
+
+	flexSlotsNeeded := resolveFlexFloor(opts) - len(plan)
+	for i := 0; i < flexSlotsNeeded; i++ {
+		plan = append(plan, SlotPlan{Instrument: FlexInstrument, SlotIndex: i})
+	}
+
 	return plan
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { lineupEntries, lineupLine, isLastRound } from "./lineup";
+import { lineupEntries, lineupLine, isLastRound, isFlexSlot, instrumentLabel } from "./lineup";
 import { Round } from "./types";
 
 function round(overrides: Partial<Round> = {}): Round {
@@ -36,6 +36,25 @@ describe("lineupEntries", () => {
     });
     expect(lineupEntries(r)).toEqual([{ name: "John Smith", instrument: "drums" }]);
   });
+
+  it("labels a flex slot (no instrument) as 'Any' instead of blank", () => {
+    const r = round({
+      slots: [{ id: "s1", roundId: "r1", instrument: "", slotIndex: 0, musicianId: "m1", musicianName: "Sam" }],
+    });
+    expect(lineupEntries(r)).toEqual([{ name: "Sam", instrument: "Any" }]);
+  });
+});
+
+describe("isFlexSlot / instrumentLabel", () => {
+  it("treats an empty instrument as a flex slot", () => {
+    expect(isFlexSlot("")).toBe(true);
+    expect(isFlexSlot("drums")).toBe(false);
+  });
+
+  it("labels a flex slot as 'Any' and leaves a real instrument alone", () => {
+    expect(instrumentLabel("")).toBe("Any");
+    expect(instrumentLabel("drums")).toBe("drums");
+  });
 });
 
 describe("lineupLine", () => {
@@ -56,6 +75,13 @@ describe("lineupLine", () => {
       ],
     });
     expect(lineupLine(r)).toBe("Sam (drums) · Lee (bass)");
+  });
+
+  it("formats a flex entry readably", () => {
+    const r = round({
+      slots: [{ id: "s1", roundId: "r1", instrument: "", slotIndex: 0, musicianId: "m1", musicianName: "Sam" }],
+    });
+    expect(lineupLine(r)).toBe("Sam (Any)");
   });
 });
 

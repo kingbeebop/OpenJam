@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { Round, Musician } from "@/lib/types";
 import SlotPicker from "./SlotPicker";
 import { properCase } from "@/lib/textCase";
+import { instrumentLabel } from "@/lib/lineup";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -63,7 +64,7 @@ function RoundRow({
             ) : (
               <div key={slot.id} className="flex items-center gap-2 text-sm">
                 <span className="w-24 shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  {slot.instrument}
+                  {instrumentLabel(slot.instrument)}
                 </span>
                 <span className="text-foreground/80">{slot.musicianName ? properCase(slot.musicianName) : "—"}</span>
               </div>

@@ -114,7 +114,9 @@ export default function RequirementsEditor({
         <h2 className="text-lg font-semibold">Round requirements</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           For every round, how many of each instrument should be on stage? e.g. 1 drummer, 0–2
-          guitarists, 1 bassist.
+          guitarists, 1 bassist. Optional — rounds still fill (toward a 4-person default) from
+          whoever&apos;s signed up, with or without any roles defined here. Set your own minimum
+          under Round limits to change that default.
         </p>
 
         <div className="mt-4 space-y-2">
