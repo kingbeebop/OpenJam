@@ -30,7 +30,11 @@ func (s *Server) fetchRounds(ctx context.Context, jamID string, status *models.R
 		query += ` AND r.status = $2`
 		args = append(args, *status)
 	}
-	query += ` ORDER BY r.round_number ASC, sl.instrument ASC, sl.slot_index ASC`
+	// Flex slots (instrument = '') sort after every real instrument
+	// despite the empty string normally sorting first — otherwise an
+	// unstructured seat would render ahead of the owner's actual role
+	// requirements instead of after them.
+	query += ` ORDER BY r.round_number ASC, (sl.instrument = '') ASC, sl.instrument ASC, sl.slot_index ASC`
 
 	rows, err := s.DB.Query(ctx, query, args...)
 	if err != nil {
@@ -43,13 +47,13 @@ func (s *Server) fetchRounds(ctx context.Context, jamID string, status *models.R
 
 	for rows.Next() {
 		var (
-			roundID   string
-			round     models.Round
-			slotID    *string
-			slotInst  *string
-			slotIdx   *int
-			musID     *string
-			musName   *string
+			roundID  string
+			round    models.Round
+			slotID   *string
+			slotInst *string
+			slotIdx  *int
+			musID    *string
+			musName  *string
 		)
 		if err := rows.Scan(
 			&roundID, &round.JamID, &round.RoundNumber, &round.Status, &round.CreatedAt, &round.StartedAt,
@@ -311,16 +315,15 @@ func (s *Server) insertSingleRound(ctx context.Context, jamID string, roundNumbe
 // way GenerateSchedule does (loadMusicianOptions already aggregates
 // play counts across every existing round regardless of status, so
 // this round picks up the rotation right where the schedule left off).
-// Returns (nil, nil) — not an error — if there's nothing to generate
-// from yet (e.g. no requirements), so callers can treat "couldn't
-// extend" as a non-fatal, self-healing-next-time situation.
+// Requirements are entirely optional — with none configured, the round
+// is built purely from flex slots (see generator.Generate). Returns
+// (nil, nil) — not an error — only on an unexpected DB-load failure,
+// so callers can treat "couldn't extend" as a non-fatal,
+// self-healing-next-time situation.
 func (s *Server) extendScheduleByOne(ctx context.Context, jam *models.Jam, roundNumber int) (*models.Round, error) {
 	requirements, err := s.loadRequirementsForGenerator(ctx, jam.ID)
 	if err != nil {
 		return nil, err
-	}
-	if len(requirements) == 0 {
-		return nil, nil
 	}
 
 	var plan []generator.SlotPlan
@@ -332,7 +335,7 @@ func (s *Server) extendScheduleByOne(ctx context.Context, jam *models.Jam, round
 		rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 		plan = generator.Generate(requirements, musicians, headcountOptions(jam), rng)
 	} else {
-		plan = generator.Empty(requirements)
+		plan = generator.Empty(requirements, headcountOptions(jam))
 	}
 
 	roundID, err := s.insertSingleRound(ctx, jam.ID, roundNumber, plan)
@@ -343,19 +346,20 @@ func (s *Server) extendScheduleByOne(ctx context.Context, jam *models.Jam, round
 }
 
 // bootstrapScheduleIfPossible best-effort creates a jam's initial
-// schedule the moment it goes active, so the common case (auto-assign,
-// requirements already set on Setup) doesn't need a separate manual
-// "build the lineup" click. Does nothing — silently — if there's
-// nothing to generate from yet or a schedule somehow already exists;
-// Manage's "Build the lineup" panel (shown whenever there are still no
-// rounds) stays as the fallback for exactly those cases.
+// schedule the moment it goes active, so the common case doesn't need
+// a separate manual "build the lineup" click — role requirements are
+// entirely optional now (flex slots fill the gap, see
+// generator.Generate), so this only skips when a schedule somehow
+// already exists. Manage's "Build the lineup" panel stays as the
+// fallback for the one case this can still legitimately miss: an
+// unexpected DB-load failure.
 func (s *Server) bootstrapScheduleIfPossible(ctx context.Context, jam *models.Jam) {
 	existing, err := s.fetchRounds(ctx, jam.ID, nil)
 	if err != nil || len(existing) > 0 {
 		return
 	}
 	requirements, err := s.loadRequirementsForGenerator(ctx, jam.ID)
-	if err != nil || len(requirements) == 0 {
+	if err != nil {
 		return
 	}
 	musicians, err := s.loadMusicianOptions(ctx, jam.ID)
@@ -370,7 +374,7 @@ func (s *Server) bootstrapScheduleIfPossible(ctx context.Context, jam *models.Ja
 		schedule = generator.GenerateSchedule(requirements, musicians, numRounds, headcountOptions(jam), rng)
 	} else {
 		for i := range schedule {
-			schedule[i] = generator.Empty(requirements)
+			schedule[i] = generator.Empty(requirements, headcountOptions(jam))
 		}
 	}
 
@@ -383,8 +387,9 @@ type generateScheduleRequest struct {
 
 // resolveScheduleInputs loads requirements/musicians for building a
 // schedule, writing the appropriate error response itself (and
-// returning ok=false) if a schedule already exists or there's nothing
-// to build one from.
+// returning ok=false) if a schedule already exists. Role requirements
+// are entirely optional — a jam with none still gets a schedule built
+// purely from flex slots (see generator.Generate).
 func (s *Server) resolveScheduleInputs(w http.ResponseWriter, r *http.Request, jamID string) ([]generator.Requirement, []generator.MusicianOption, bool) {
 	ctx := r.Context()
 
@@ -401,10 +406,6 @@ func (s *Server) resolveScheduleInputs(w http.ResponseWriter, r *http.Request, j
 	requirements, err := s.loadRequirementsForGenerator(ctx, jamID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load requirements")
-		return nil, nil, false
-	}
-	if len(requirements) == 0 {
-		writeError(w, http.StatusBadRequest, "set at least one role requirement before building a lineup")
 		return nil, nil, false
 	}
 
@@ -505,7 +506,7 @@ func (s *Server) handleCreateManualSchedule(w http.ResponseWriter, r *http.Reque
 
 	schedule := make([][]generator.SlotPlan, numRounds)
 	for i := range schedule {
-		schedule[i] = generator.Empty(requirements)
+		schedule[i] = generator.Empty(requirements, headcountOptions(jam))
 	}
 
 	rounds, err := s.insertSchedule(ctx, jam.ID, schedule)

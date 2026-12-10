@@ -8,11 +8,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-// Creating the jam normally builds its first lineup automatically, so
-// this only ever shows up as a fallback — a jam that somehow went
-// active with no rounds yet (e.g. requirements weren't set before
-// Create was clicked). The number of rounds is optional — leave it
-// blank and the server works out a sensible default.
+// Creating the jam normally builds its first lineup automatically —
+// role requirements are optional, rounds fill from the signed-up pool
+// either way — so this only ever shows up as a fallback for a jam that
+// somehow went active with no rounds yet. The number of rounds is
+// optional — leave it blank and the server works out a sensible
+// default.
 export default function GenerateLineupPanel({
   slug,
   ownerToken,
@@ -50,7 +51,7 @@ export default function GenerateLineupPanel({
         <h2 className="text-lg font-semibold text-primary">No lineup yet</h2>
         <p className="mt-1 text-sm text-foreground/80">
           {jam.autoAssign
-            ? "This usually happens automatically when the jam is created — set at least one round requirement, then build it here."
+            ? "This usually happens automatically when the jam is created — build it here instead."
             : "This usually happens automatically when the jam is created. Build the (empty) round structure here, then assign musicians below."}
         </p>
 

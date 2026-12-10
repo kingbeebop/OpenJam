@@ -131,11 +131,17 @@ func TestGenerateScheduleRotatesEveryoneEvenly(t *testing.T) {
 		{ID: "g4", Instruments: []string{"guitar"}},
 	}
 	rng := rand.New(rand.NewSource(42))
+	// Opt out of the default flex-fill floor (quartet=4) — with exactly
+	// 4 musicians in the pool it would otherwise sweep everyone into
+	// every round via flex slots, defeating this test's single-role
+	// rotation assertion.
+	zero := 0
+	opts := Options{MinMembers: &zero}
 
 	// 8 rounds across 4 equally-qualified guitarists should land each
 	// of them exactly twice — no one sits out, no one's booked thrice
 	// before someone else gets a second turn.
-	schedule := GenerateSchedule(reqs, musicians, 8, Options{}, rng)
+	schedule := GenerateSchedule(reqs, musicians, 8, opts, rng)
 	if len(schedule) != 8 {
 		t.Fatalf("expected 8 rounds, got %d", len(schedule))
 	}
@@ -264,18 +270,153 @@ func TestGenerateMinMembersStopsAtRoleMaxWhenNoOneElseIsEligible(t *testing.T) {
 	}
 }
 
+func TestGenerateZeroRequirementsStillProducesQuartetFromWholePool(t *testing.T) {
+	musicians := []MusicianOption{
+		{ID: "a", Instruments: []string{"drums"}},
+		{ID: "b", Instruments: []string{"guitar"}},
+		{ID: "c", Instruments: []string{}}, // no instruments at all — flex doesn't care
+		{ID: "d", Instruments: []string{"vocals"}},
+		{ID: "e", Instruments: []string{"bass"}},
+	}
+	rng := rand.New(rand.NewSource(20))
+
+	plan := Generate(nil, musicians, Options{}, rng)
+	if len(plan) != DefaultMinBandSize {
+		t.Fatalf("expected %d slots, got %d", DefaultMinBandSize, len(plan))
+	}
+	filled := 0
+	for _, sp := range plan {
+		if sp.Instrument != FlexInstrument {
+			t.Fatalf("expected every slot to be a flex slot with zero requirements, got %+v", sp)
+		}
+		if sp.MusicianID != nil {
+			filled++
+		}
+	}
+	if filled != DefaultMinBandSize {
+		t.Fatalf("expected all %d flex slots filled from a pool of 5, got %d", DefaultMinBandSize, filled)
+	}
+}
+
+func TestGenerateFlexDegradesGracefullyWithSmallPool(t *testing.T) {
+	musicians := []MusicianOption{
+		{ID: "a", Instruments: []string{"drums"}},
+		{ID: "b", Instruments: []string{"guitar"}},
+	}
+	rng := rand.New(rand.NewSource(21))
+
+	plan := Generate(nil, musicians, Options{}, rng)
+	if len(plan) != DefaultMinBandSize {
+		t.Fatalf("expected %d slots even with a small pool, got %d", DefaultMinBandSize, len(plan))
+	}
+	filled := 0
+	for _, sp := range plan {
+		if sp.MusicianID != nil {
+			filled++
+		}
+	}
+	if filled != 2 {
+		t.Fatalf("expected exactly the 2 available musicians filled, got %d", filled)
+	}
+}
+
+func TestGenerateFlexDegradesGracefullyWithEmptyPool(t *testing.T) {
+	rng := rand.New(rand.NewSource(22))
+
+	plan := Generate(nil, nil, Options{}, rng)
+	if len(plan) != DefaultMinBandSize {
+		t.Fatalf("expected %d unfilled placeholder slots with an empty pool, got %d", DefaultMinBandSize, len(plan))
+	}
+	for _, sp := range plan {
+		if sp.MusicianID != nil {
+			t.Fatalf("expected every slot to be unfilled with an empty pool, got %+v", sp)
+		}
+	}
+}
+
+func TestGenerateFlexFloorAppliesEvenWithOnlyMaxMembersSet(t *testing.T) {
+	// No explicit MinMembers — only a MaxMembers ceiling well above the
+	// default floor. Per the decided scope, the quartet-of-4 default
+	// still applies; only an explicit MinMembers suppresses it.
+	musicians := make([]MusicianOption, 6)
+	for i := range musicians {
+		musicians[i] = MusicianOption{ID: string(rune('a' + i))}
+	}
+	rng := rand.New(rand.NewSource(23))
+	max := 10
+	plan := Generate(nil, musicians, Options{MaxMembers: &max}, rng)
+	if len(plan) != DefaultMinBandSize {
+		t.Fatalf("expected the default quartet floor to still apply with only MaxMembers set, got %d slots", len(plan))
+	}
+}
+
+func TestGenerateFlexHonorsExplicitMinMembersOverDefault(t *testing.T) {
+	musicians := make([]MusicianOption, 6)
+	for i := range musicians {
+		musicians[i] = MusicianOption{ID: string(rune('a' + i))}
+	}
+	rng := rand.New(rand.NewSource(24))
+	min := 6
+	plan := Generate(nil, musicians, Options{MinMembers: &min}, rng)
+	if len(plan) != 6 {
+		t.Fatalf("expected an explicit MinMembers=6 to win over the default floor of %d, got %d slots", DefaultMinBandSize, len(plan))
+	}
+}
+
+func TestGenerateFlexNeverDoubleBooksAcrossStructuredAndFlex(t *testing.T) {
+	reqs := []Requirement{{Instrument: "drums", MinCount: 1, MaxCount: 1, SortOrder: 0}}
+	musicians := []MusicianOption{
+		{ID: "drummer", Instruments: []string{"drums"}},
+		{ID: "x1"}, {ID: "x2"}, {ID: "x3"}, {ID: "x4"},
+	}
+	rng := rand.New(rand.NewSource(25))
+
+	for i := 0; i < 20; i++ {
+		plan := Generate(reqs, musicians, Options{}, rng)
+		seen := map[string]int{}
+		for _, sp := range plan {
+			if sp.MusicianID != nil {
+				seen[*sp.MusicianID]++
+			}
+		}
+		for id, n := range seen {
+			if n > 1 {
+				t.Fatalf("musician %s booked into %d slots (structured + flex) in the same round", id, n)
+			}
+		}
+	}
+}
+
+func TestEmptyRespectsExplicitMaxMembersCeiling(t *testing.T) {
+	reqs := []Requirement{{Instrument: "drums", MinCount: 1, MaxCount: 1, SortOrder: 0}}
+	max := 1
+	plan := Empty(reqs, Options{MaxMembers: &max})
+	if len(plan) != 1 {
+		t.Fatalf("expected no flex padding beyond the MaxMembers ceiling of 1, got %d slots", len(plan))
+	}
+}
+
 func TestEmptyAllSlotsUnfilled(t *testing.T) {
 	reqs := []Requirement{
 		{Instrument: "drums", MinCount: 1, MaxCount: 1, SortOrder: 0},
 		{Instrument: "guitar", MinCount: 0, MaxCount: 2, SortOrder: 1},
 	}
-	plan := Empty(reqs)
-	if len(plan) != 3 {
-		t.Fatalf("expected 3 slots, got %d", len(plan))
+	// 3 structured slots fall short of the default quartet floor, so
+	// Empty() should add exactly 1 unfilled flex placeholder on top.
+	plan := Empty(reqs, Options{})
+	if len(plan) != 4 {
+		t.Fatalf("expected 4 slots (3 structured + 1 flex), got %d", len(plan))
 	}
+	flexCount := 0
 	for _, sp := range plan {
 		if sp.MusicianID != nil {
 			t.Fatalf("expected Empty() to leave every slot unfilled, got %+v", sp)
 		}
+		if sp.Instrument == FlexInstrument {
+			flexCount++
+		}
+	}
+	if flexCount != 1 {
+		t.Fatalf("expected exactly 1 flex placeholder, got %d", flexCount)
 	}
 }

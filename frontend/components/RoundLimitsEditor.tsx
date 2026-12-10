@@ -92,7 +92,8 @@ export default function RoundLimitsEditor({
         <h2 className="text-lg font-semibold">Round limits</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Optional — a headcount band for every round regardless of instrument mix, and an optional
-          way to cap how long the jam runs.
+          way to cap how long the jam runs. Leave min blank and rounds default to filling toward 4
+          people from the signed-up pool; set your own min here to turn that off.
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-3">

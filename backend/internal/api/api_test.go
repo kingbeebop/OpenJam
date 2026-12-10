@@ -261,6 +261,10 @@ func TestManualScheduleAndSlotUpdate(t *testing.T) {
 	c.do(http.MethodPut, "/api/jams/"+slug+"/requirements", map[string]any{
 		"requirements": []map[string]any{{"instrument": "bass", "minCount": 1, "maxCount": 1}},
 	}, ownerToken)
+	// Pin round size to exactly 1 so the default flex-fill floor
+	// doesn't pad this round with extra open seats — this test is
+	// specifically about a single structured slot.
+	c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{"minMembers": 1, "maxMembers": 1}, ownerToken)
 	addResp := c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{
 		"name": "Bassist", "instruments": []string{"bass"},
 	}, "")
@@ -622,10 +626,14 @@ func TestStartJamBootstrapsEmptyScheduleWhenManual(t *testing.T) {
 	}
 }
 
-func TestStartJamSkipsBootstrapWithoutRequirements(t *testing.T) {
+func TestStartJamBootstrapsFlexOnlyScheduleWithoutRequirements(t *testing.T) {
 	s := newTestServer(t)
 	c := newTestClient(t, s)
 	slug, ownerToken := createTestJam(t, c, "Test Jam Bootstrap No Reqs")
+
+	for _, name := range []string{"A", "B", "C", "D", "E"} {
+		c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": name}, "")
+	}
 
 	start := c.do(http.MethodPost, "/api/jams/"+slug+"/start", map[string]any{"autoAssign": true}, ownerToken)
 	if start.Status != http.StatusOK {
@@ -635,14 +643,149 @@ func TestStartJamSkipsBootstrapWithoutRequirements(t *testing.T) {
 	listResp := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
 	var rounds []map[string]any
 	c.decode(listResp.Raw, &rounds)
-	if len(rounds) != 0 {
-		t.Fatalf("expected no bootstrap without any requirements set, got %d rounds", len(rounds))
+	// Role requirements are entirely optional now — bootstrap still
+	// fires (2-round head start), filled purely from flex slots.
+	if len(rounds) != 2 {
+		t.Fatalf("expected bootstrap to fire even with zero requirements, got %d rounds", len(rounds))
+	}
+	for _, rd := range rounds {
+		slots, _ := rd["slots"].([]any)
+		filled := 0
+		for _, sl := range slots {
+			slot := sl.(map[string]any)
+			if slot["instrument"] != "" {
+				t.Fatalf("expected every slot to be a flex slot with zero requirements, got %v", slot)
+			}
+			if slot["musicianId"] != nil {
+				filled++
+			}
+		}
+		if filled != 4 {
+			t.Fatalf("expected the default quartet floor filled from a pool of 5, got %d", filled)
+		}
+	}
+}
+
+func TestStartJamBootstrapsFlexPlaceholdersWithoutRequirementsOrMusicians(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Bootstrap No Reqs No Musicians")
+
+	start := c.do(http.MethodPost, "/api/jams/"+slug+"/start", map[string]any{"autoAssign": true}, ownerToken)
+	if start.Status != http.StatusOK {
+		t.Fatalf("expected 200 starting the jam with no requirements and no musicians, got %d", start.Status)
 	}
 
-	// Manage's "Build the lineup" fallback remains available.
-	gen := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{}, ownerToken)
-	if gen.Status != http.StatusBadRequest {
-		t.Fatalf("expected the manual fallback to still require requirements, got %d", gen.Status)
+	listResp := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var rounds []map[string]any
+	c.decode(listResp.Raw, &rounds)
+	if len(rounds) != 2 {
+		t.Fatalf("expected a schedule shape to still bootstrap with nobody signed up yet, got %d rounds", len(rounds))
+	}
+	slots, _ := rounds[0]["slots"].([]any)
+	if len(slots) != 4 {
+		t.Fatalf("expected 4 unfilled flex placeholders per round, got %d", len(slots))
+	}
+	for _, sl := range slots {
+		if sl.(map[string]any)["musicianId"] != nil {
+			t.Fatalf("expected every placeholder to be unassigned with nobody signed up, got %v", sl)
+		}
+	}
+}
+
+func TestGenerateScheduleWithZeroRequirementsNoLongerErrors(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Zero Reqs Generate")
+
+	for _, name := range []string{"A", "B", "C"} {
+		c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": name}, "")
+	}
+
+	gen := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/generate-schedule", map[string]any{"numRounds": 1}, ownerToken)
+	if gen.Status != http.StatusCreated {
+		t.Fatalf("expected 201 generating a schedule with zero requirements, got %d: %s", gen.Status, gen.Raw)
+	}
+	var rounds []map[string]any
+	c.decode(gen.Raw, &rounds)
+	slots, _ := rounds[0]["slots"].([]any)
+	filled := 0
+	for _, sl := range slots {
+		slot := sl.(map[string]any)
+		if slot["instrument"] != "" {
+			t.Fatalf("expected every slot to be a flex slot, got %v", slot)
+		}
+		if slot["musicianId"] != nil {
+			filled++
+		}
+	}
+	if filled != 3 {
+		t.Fatalf("expected all 3 signed-up musicians filled via flex, got %d", filled)
+	}
+}
+
+func TestManualScheduleWithZeroRequirementsProducesFlexPlaceholders(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Zero Reqs Manual")
+
+	addResp := c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Anyone"}, "")
+	musicianID, _ := addResp.Body["id"].(string)
+
+	manual := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/create-manual-schedule", map[string]any{"numRounds": 1}, ownerToken)
+	if manual.Status != http.StatusCreated {
+		t.Fatalf("expected 201 creating a manual schedule with zero requirements, got %d: %s", manual.Status, manual.Raw)
+	}
+	var rounds []map[string]any
+	c.decode(manual.Raw, &rounds)
+	roundID, _ := rounds[0]["id"].(string)
+	slots, _ := rounds[0]["slots"].([]any)
+	if len(slots) != 4 {
+		t.Fatalf("expected 4 unfilled flex placeholders, got %d", len(slots))
+	}
+	slotID, _ := slots[0].(map[string]any)["id"].(string)
+
+	upd := c.do(http.MethodPut, "/api/jams/"+slug+"/rounds/"+roundID+"/slots/"+slotID, map[string]any{
+		"musicianId": musicianID,
+	}, ownerToken)
+	if upd.Status != http.StatusOK {
+		t.Fatalf("expected 200 manually assigning a flex slot, got %d: %s", upd.Status, upd.Raw)
+	}
+}
+
+func TestFlexSlotBackfillsOnDropoutFromWholePool(t *testing.T) {
+	s := newTestServer(t)
+	c := newTestClient(t, s)
+	slug, ownerToken := createTestJam(t, c, "Test Jam Flex Backfill")
+	// Pin round size to 1 so the only flex slot is the one we assign.
+	c.do(http.MethodPut, "/api/jams/"+slug+"/round-limits", map[string]any{"minMembers": 1, "maxMembers": 1}, ownerToken)
+
+	leaving := c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Leaving", "instruments": []string{"drums"}}, "")
+	leavingID, _ := leaving.Body["id"].(string)
+	backup := c.do(http.MethodPost, "/api/jams/"+slug+"/musicians", map[string]any{"name": "Backup", "instruments": []string{"kazoo"}}, "")
+	backupID, _ := backup.Body["id"].(string)
+
+	manual := c.do(http.MethodPost, "/api/jams/"+slug+"/rounds/create-manual-schedule", map[string]any{"numRounds": 1}, ownerToken)
+	var rounds []map[string]any
+	c.decode(manual.Raw, &rounds)
+	roundID, _ := rounds[0]["id"].(string)
+	slots, _ := rounds[0]["slots"].([]any)
+	slotID, _ := slots[0].(map[string]any)["id"].(string)
+
+	c.do(http.MethodPut, "/api/jams/"+slug+"/rounds/"+roundID+"/slots/"+slotID, map[string]any{"musicianId": leavingID}, ownerToken)
+
+	drop := c.do(http.MethodDelete, "/api/jams/"+slug+"/musicians/"+leavingID, nil, ownerToken)
+	if drop.Status != http.StatusNoContent {
+		t.Fatalf("expected 204 dropping the musician, got %d: %s", drop.Status, drop.Raw)
+	}
+
+	after := c.do(http.MethodGet, "/api/jams/"+slug+"/rounds", nil, "")
+	var afterRounds []map[string]any
+	c.decode(after.Raw, &afterRounds)
+	afterSlots, _ := afterRounds[0]["slots"].([]any)
+	gotMusicianID := afterSlots[0].(map[string]any)["musicianId"]
+	if gotMusicianID != backupID {
+		t.Fatalf("expected the flex slot to backfill from the whole pool regardless of instrument, got %v", gotMusicianID)
 	}
 }
 

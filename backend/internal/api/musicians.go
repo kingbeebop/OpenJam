@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"openjam/internal/generator"
 	"openjam/internal/models"
 )
 
@@ -193,12 +194,26 @@ func (s *Server) deleteMusicianAndBackfill(ctx context.Context, jamID, musicianI
 			usedByRound[sr.roundID] = used
 		}
 
-		candidateRows, err := tx.Query(ctx, `
-			SELECT m.id, COALESCE((SELECT COUNT(*) FROM round_slots sl2 WHERE sl2.musician_id = m.id), 0) AS play_count
-			FROM musicians m
-			WHERE m.jam_id = $1 AND $2 = ANY(m.instruments)
-			ORDER BY play_count ASC
-		`, jamID, sr.instrument)
+		var candidateRows pgx.Rows
+		if sr.instrument == generator.FlexInstrument {
+			// A flex slot isn't tied to any instrument, so every
+			// musician in the jam is a candidate — "$2 = ANY(m.instruments)"
+			// below can never match an empty string (no catalog
+			// instrument is ever stored as "").
+			candidateRows, err = tx.Query(ctx, `
+				SELECT m.id, COALESCE((SELECT COUNT(*) FROM round_slots sl2 WHERE sl2.musician_id = m.id), 0) AS play_count
+				FROM musicians m
+				WHERE m.jam_id = $1
+				ORDER BY play_count ASC
+			`, jamID)
+		} else {
+			candidateRows, err = tx.Query(ctx, `
+				SELECT m.id, COALESCE((SELECT COUNT(*) FROM round_slots sl2 WHERE sl2.musician_id = m.id), 0) AS play_count
+				FROM musicians m
+				WHERE m.jam_id = $1 AND $2 = ANY(m.instruments)
+				ORDER BY play_count ASC
+			`, jamID, sr.instrument)
+		}
 		if err != nil {
 			return false, err
 		}

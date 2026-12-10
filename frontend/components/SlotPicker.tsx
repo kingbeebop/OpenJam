@@ -4,6 +4,7 @@ import { useState } from "react";
 import { updateSlot, ApiError } from "@/lib/api";
 import { Musician, Round, RoundSlot } from "@/lib/types";
 import { properCase } from "@/lib/textCase";
+import { isFlexSlot, instrumentLabel } from "@/lib/lineup";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 // Radix's Select reserves the empty string for "no value selected"
@@ -28,7 +29,10 @@ export default function SlotPicker({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const eligible = musicians.filter((m) => m.instruments.includes(slot.instrument));
+  // A flex slot isn't tied to any instrument, so everyone's eligible.
+  const eligible = isFlexSlot(slot.instrument)
+    ? musicians
+    : musicians.filter((m) => m.instruments.includes(slot.instrument));
 
   async function handleChange(value: string) {
     const musicianId = value === UNASSIGNED ? null : value;
@@ -47,7 +51,7 @@ export default function SlotPicker({
   return (
     <div className="flex items-center gap-2">
       <span className="w-24 shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        {slot.instrument}
+        {instrumentLabel(slot.instrument)}
       </span>
       <Select value={slot.musicianId ?? UNASSIGNED} onValueChange={handleChange} disabled={saving}>
         <SelectTrigger className="flex-1">
